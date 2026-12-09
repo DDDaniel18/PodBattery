@@ -60,6 +60,7 @@ object PopupTrigger {
         data.size > 8 && (data[5].toInt() and 0x04) != 0 && (data[8].toInt() and 0x08) == 0
 
     fun onPacket(context: Context, data: ByteArray, status: AirPodsStatus, source: String) {
+        ExactBattery.init(context)
         if (status.modelId != AirPodsStatus.AIRPODS_PRO_3 || status.rssi < MIN_RSSI) return
         // Fresh numbers for a popup that is already up (e.g. opened by the connect trigger).
         val merged = ExactBattery.merge(status) ?: status

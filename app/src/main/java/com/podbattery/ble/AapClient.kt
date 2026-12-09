@@ -47,23 +47,41 @@ class AapClient(private val device: BluetoothDevice) {
                 watchdog.cancel()
                 val out = socket.outputStream
                 out.write(HANDSHAKE)
-                out.write(SET_FEATURES)
-                out.write(REQUEST_NOTIFICATIONS)
-                Log.d(TAG, "Connected, subscribed to notifications")
+                Log.d(TAG, "Connected, handshake sent")
 
                 val input = socket.inputStream
                 val buffer = ByteArray(1024)
+                var subscribed = false
+                var gotBattery = false
+                // Ask again if the AirPods ignore the first request (no battery after a few seconds).
+                val resubscriber = launch {
+                    repeat(RESUBSCRIBE_TRIES) {
+                        delay(RESUBSCRIBE_MS)
+                        if (gotBattery) return@launch
+                        Log.d(TAG, "No battery yet, re-requesting notifications")
+                        runCatching { out.write(SET_FEATURES); out.write(REQUEST_NOTIFICATIONS) }
+                    }
+                }
                 while (true) {
                     // L2CAP keeps message boundaries: one read = one packet.
                     val n = input.read(buffer)
                     if (n < 0) break
                     val packet = buffer.copyOf(n)
                     Log.v(TAG, "<- ${packet.toHex()}")
+                    // Subscribe only after the AirPods answer the handshake (01 00 04 00 ...).
+                    if (!subscribed && n >= 4 && packet[0] == 0x01.toByte() && packet[2] == 0x04.toByte()) {
+                        subscribed = true
+                        out.write(SET_FEATURES)
+                        out.write(REQUEST_NOTIFICATIONS)
+                        Log.d(TAG, "Handshake answered, subscribed to notifications")
+                    }
                     parseBattery(packet)?.let {
+                        gotBattery = true
                         Log.d(TAG, "Battery $it")
                         trySend(it)
                     }
                 }
+                resubscriber.cancel()
                 close()
             } catch (e: Exception) {
                 close(e)
@@ -78,6 +96,8 @@ class AapClient(private val device: BluetoothDevice) {
     companion object {
         private const val TAG = "AapClient"
         private const val CONNECT_TIMEOUT_MS = 8_000L
+        private const val RESUBSCRIBE_MS = 3_000L
+        private const val RESUBSCRIBE_TRIES = 3
 
         private val HANDSHAKE = bytes(0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
         private val SET_FEATURES = bytes(0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)

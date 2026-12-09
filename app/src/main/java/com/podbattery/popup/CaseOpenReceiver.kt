@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 class CaseOpenReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        com.podbattery.ble.ExactBattery.init(context)
         val results = IntentCompat.getParcelableArrayListExtra(
             intent, BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT, ScanResult::class.java
         ) ?: return
@@ -31,7 +32,7 @@ class CaseOpenReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             try {
-                StatusStore.publish(context, newest)
+                StatusStore.publish(context, com.podbattery.ble.ExactBattery.merge(newest) ?: newest)
             } finally {
                 pending.finish()
             }

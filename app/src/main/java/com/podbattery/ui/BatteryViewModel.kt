@@ -75,6 +75,7 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        ExactBattery.init(app)
         ContextCompat.registerReceiver(
             app, bluetoothReceiver,
             IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
@@ -141,7 +142,7 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
         while (capture.size > CAPTURE_MAX) capture.removeFirst()
         if (tracker.onPacket(packet)) {
             tracker.latest?.let { status ->
-                viewModelScope.launch { StatusStore.publish(getApplication(), status) }
+                viewModelScope.launch { StatusStore.publish(getApplication(), ExactBattery.merge(status) ?: status) }
             }
         }
         refresh()
@@ -151,6 +152,8 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
         // Apple devices rotate their MAC address, so drop entries we haven't heard from recently.
         latestByAddress.values.removeAll { now - it.timestamp > PACKET_STALE_MS }
+        // Capture TTL: forget packets older than CAPTURE_TTL_MS.
+        while (capture.isNotEmpty() && now - capture.first().packet.timestamp > CAPTURE_TTL_MS) capture.removeFirst()
         val sorted = latestByAddress.values.sortedByDescending { it.rssi }
         _state.update { it.copy(packets = sorted, capture = capture.toList(), now = now, status = ExactBattery.merge(tracker.current(now))) }
     }
@@ -163,6 +166,7 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val CAPTURE_MAX = 300
+        const val CAPTURE_TTL_MS = 5 * 60 * 1000L
         const val TAG = "PodsRaw"
 
         /** Debug list: forget addresses after this long. */
