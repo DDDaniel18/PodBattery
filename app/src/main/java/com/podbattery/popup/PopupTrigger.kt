@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.podbattery.ble.ExactBattery
 import com.podbattery.data.StatusStore
 import com.podbattery.model.AirPodsStatus
 import com.podbattery.service.BatteryNotification
@@ -61,7 +62,8 @@ object PopupTrigger {
     fun onPacket(context: Context, data: ByteArray, status: AirPodsStatus, source: String) {
         if (status.modelId != AirPodsStatus.AIRPODS_PRO_3 || status.rssi < MIN_RSSI) return
         // Fresh numbers for a popup that is already up (e.g. opened by the connect trigger).
-        PopupOverlay.update(status)
+        val merged = ExactBattery.merge(status) ?: status
+        PopupOverlay.update(merged)
         if (!isCaseOpen(data)) return
 
         // Like an iPhone: popup on every lid opening. Byte 8's low 3 bits count lid openings
@@ -75,7 +77,7 @@ object PopupTrigger {
         prefs.edit().putLong(KEY_LAST_SEEN, now).putInt(KEY_LID_COUNT, lidCount).apply()
         if (newOpening) Log.d(TAG, "New opening via $source: lidCount=$lidCount rssi=${status.rssi}")
 
-        if (newOpening) show(context, status)
+        if (newOpening) show(context, merged)
     }
 
     private fun canNotify(context: Context): Boolean =

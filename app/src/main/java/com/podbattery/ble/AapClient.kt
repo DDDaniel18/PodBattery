@@ -1,0 +1,125 @@
+package com.podbattery.ble
+
+import android.bluetooth.BluetoothDevice
+import android.util.Log
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlin.concurrent.thread
+
+/** Exact battery from the AirPods themselves. Percent 0..100, null = not available (e.g. bud out of reach). */
+data class AapBattery(
+    val left: Int?,
+    val right: Int?,
+    val case: Int?,
+    val leftCharging: Boolean,
+    val rightCharging: Boolean,
+    val caseCharging: Boolean,
+)
+
+/**
+ * Talks Apple's AirPods protocol (AAP) over classic L2CAP PSM 0x1001, the channel Apple devices
+ * use. Reverse-engineered by the open-source community (e.g. LibrePods). We only subscribe to
+ * notifications and read battery; nothing is changed on the AirPods.
+ *
+ * Needs the hidden-API developer setting (see AapProbe); without it, socket creation fails.
+ */
+class AapClient(private val device: BluetoothDevice) {
+
+    fun battery(): Flow<AapBattery> = callbackFlow {
+        val socket = AapProbe.createSocket(device)
+        val connected = AtomicBoolean(false)
+        // connect() can hang (e.g. AirPods still busy right after connecting): closing aborts it.
+        val watchdog = launch {
+            delay(CONNECT_TIMEOUT_MS)
+            if (!connected.get()) {
+                Log.w(TAG, "Connect timed out")
+                runCatching { socket.close() }
+            }
+        }
+        val reader = thread(name = "aap-reader", isDaemon = true) {
+            try {
+                socket.connect()
+                connected.set(true)
+                watchdog.cancel()
+                val out = socket.outputStream
+                out.write(HANDSHAKE)
+                out.write(SET_FEATURES)
+                out.write(REQUEST_NOTIFICATIONS)
+                Log.d(TAG, "Connected, subscribed to notifications")
+
+                val input = socket.inputStream
+                val buffer = ByteArray(1024)
+                while (true) {
+                    // L2CAP keeps message boundaries: one read = one packet.
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    val packet = buffer.copyOf(n)
+                    Log.v(TAG, "<- ${packet.toHex()}")
+                    parseBattery(packet)?.let {
+                        Log.d(TAG, "Battery $it")
+                        trySend(it)
+                    }
+                }
+                close()
+            } catch (e: Exception) {
+                close(e)
+            }
+        }
+        awaitClose {
+            runCatching { socket.close() } // unblocks the reader
+            reader.interrupt()
+        }
+    }
+
+    companion object {
+        private const val TAG = "AapClient"
+        private const val CONNECT_TIMEOUT_MS = 8_000L
+
+        private val HANDSHAKE = bytes(0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+        private val SET_FEATURES = bytes(0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+        private val REQUEST_NOTIFICATIONS = bytes(0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF)
+
+        private const val COMPONENT_RIGHT = 0x02
+        private const val COMPONENT_LEFT = 0x04
+        private const val COMPONENT_CASE = 0x08
+        private const val STATUS_CHARGING = 0x01
+        private const val STATUS_DISCONNECTED = 0x04
+
+        /**
+         * Battery notification: 04 00 04 00 04 00 [count] then [count] x 5 bytes:
+         * [component] 01 [percent] [status] 01.
+         */
+        fun parseBattery(p: ByteArray): AapBattery? {
+            val header = bytes(0x04, 0x00, 0x04, 0x00, 0x04, 0x00)
+            if (p.size < 7 || !p.copyOfRange(0, 6).contentEquals(header)) return null
+            val count = p[6].toInt() and 0xFF
+            var left: Int? = null
+            var right: Int? = null
+            var case: Int? = null
+            var leftCharging = false
+            var rightCharging = false
+            var caseCharging = false
+            for (k in 0 until count) {
+                val i = 7 + k * 5
+                if (i + 4 > p.size) break
+                val component = p[i].toInt() and 0xFF
+                val percent = p[i + 2].toInt() and 0xFF
+                val status = p[i + 3].toInt() and 0xFF
+                val value = percent.takeIf { status != STATUS_DISCONNECTED && it in 0..100 }
+                val charging = status == STATUS_CHARGING
+                when (component) {
+                    COMPONENT_LEFT -> { left = value; leftCharging = charging }
+                    COMPONENT_RIGHT -> { right = value; rightCharging = charging }
+                    COMPONENT_CASE -> { case = value; caseCharging = charging }
+                }
+            }
+            return AapBattery(left, right, case, leftCharging, rightCharging, caseCharging)
+        }
+
+        private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
+    }
+}

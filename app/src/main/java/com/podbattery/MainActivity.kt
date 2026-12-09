@@ -194,7 +194,7 @@ private fun App(vm: BatteryViewModel = viewModel()) {
             )
         }
 
-        DebugPanel(state.packets, state.now, showDebug) { showDebug = it }
+        DebugPanel(state.packets, state.now, showDebug, state.probeResult, vm::runProbe) { showDebug = it }
     }
 }
 
@@ -237,7 +237,11 @@ private fun Dashboard(status: AirPodsStatus) {
                     letterSpacing = 2.sp,
                     modifier = Modifier.weight(1f),
                 )
-                MonoText("SIG ${status.rssi} dBm", color = Cyber.Dim, size = 11)
+                if (status.exact) {
+                    MonoText("EXACT · AAP", color = Cyber.Terminal, size = 11)
+                } else {
+                    MonoText("SIG ${status.rssi} dBm", color = Cyber.Dim, size = 11)
+                }
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -304,6 +308,8 @@ private fun DebugPanel(
     packets: List<RawPacket>,
     now: Long,
     expanded: Boolean,
+    probeResult: String?,
+    onProbe: () -> Unit,
     onExpandedChange: (Boolean) -> Unit,
 ) {
     CyberPanel(Modifier.fillMaxWidth(), accent = Cyber.Magenta.copy(alpha = 0.6f)) {
@@ -325,6 +331,17 @@ private fun DebugPanel(
             )
         }
         if (expanded) {
+            Spacer(Modifier.height(12.dp))
+            CyberButton("Run AAP probe", onProbe, Cyber.Magenta)
+            probeResult?.let {
+                Spacer(Modifier.height(8.dp))
+                val color = when {
+                    it.startsWith("SUCCESS") -> Cyber.Terminal
+                    it.startsWith("Running") -> Cyber.Cyan
+                    else -> Cyber.Red
+                }
+                MonoText("> $it", color = color, size = 12)
+            }
             if (packets.isEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 MonoText("> no packets", color = Cyber.Terminal, size = 11)

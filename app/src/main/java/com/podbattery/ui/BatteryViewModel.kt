@@ -10,8 +10,10 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.podbattery.ble.AapProbe
 import com.podbattery.ble.AirPodsScanner
 import com.podbattery.ble.AirPodsTracker
+import com.podbattery.ble.ExactBattery
 import com.podbattery.ble.RawPacket
 import com.podbattery.ble.toHex
 import com.podbattery.data.StatusStore
@@ -37,6 +39,8 @@ data class UiState(
     val packets: List<RawPacket> = emptyList(),
     /** Clock used to show packet ages in the debug view. */
     val now: Long = 0L,
+    /** Result of the AAP connection experiment (debug panel). */
+    val probeResult: String? = null,
 )
 
 class BatteryViewModel(app: Application) : AndroidViewModel(app) {
@@ -75,6 +79,14 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
     fun start() {
         wanted = true
         startScanIfReady()
+    }
+
+    fun runProbe() {
+        _state.update { it.copy(probeResult = "Running… (up to 10 s)") }
+        viewModelScope.launch {
+            val result = AapProbe.run(getApplication())
+            _state.update { it.copy(probeResult = result) }
+        }
     }
 
     fun stop() {
@@ -132,7 +144,7 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
         // Apple devices rotate their MAC address, so drop entries we haven't heard from recently.
         latestByAddress.values.removeAll { now - it.timestamp > PACKET_STALE_MS }
         val sorted = latestByAddress.values.sortedByDescending { it.rssi }
-        _state.update { it.copy(packets = sorted, now = now, status = tracker.current(now)) }
+        _state.update { it.copy(packets = sorted, now = now, status = ExactBattery.merge(tracker.current(now))) }
     }
 
     private companion object {

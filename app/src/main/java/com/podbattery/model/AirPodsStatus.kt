@@ -16,6 +16,8 @@ data class AirPodsStatus(
     /** Only known when the broadcasting bud is in the case. */
     val lid: LidState,
     val rssi: Int,
+    /** Battery values are exact (1% steps) from the direct AAP connection, not the broadcast. */
+    val exact: Boolean = false,
 ) {
     val modelName: String
         get() = KNOWN_MODELS[modelId] ?: "Unknown model (0x%04X)".format(modelId)

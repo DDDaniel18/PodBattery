@@ -14,7 +14,10 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.podbattery.ble.AapClient
+import com.podbattery.ble.AapProbe
 import com.podbattery.ble.AirPodsScanner
+import com.podbattery.ble.ExactBattery
 import com.podbattery.ble.AirPodsTracker
 import com.podbattery.ble.ProximityParser
 import com.podbattery.popup.PopupTrigger
@@ -26,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -99,6 +103,7 @@ class BatteryService : Service() {
                         }
                     }
                 }
+                launch { readExactBattery() }
                 AirPodsScanner(this@BatteryService).scan(lowLatency = false)
                     .catch { e -> Log.w(TAG, "Scan stopped", e); stopSelf() }
                     .collect { packet ->
@@ -107,20 +112,50 @@ class BatteryService : Service() {
                         ProximityParser.parse(packet.bytes, packet.rssi)?.let {
                             PopupTrigger.onPacket(this@BatteryService, packet.bytes, it, "connection service")
                         }
-                        if (tracker.onPacket(packet)) {
-                            updateNotification()
-                            tracker.latest?.let { StatusStore.publish(this@BatteryService, it) }
-                            StatusStore.setLive(this@BatteryService, true)
-                        }
+                        if (tracker.onPacket(packet)) onStatusChanged()
                     }
             }
         }
         return START_NOT_STICKY
     }
 
+    /**
+     * Exact battery over the AAP connection. Works only with the hidden-API developer setting;
+     * otherwise the broadcast values (10% steps) are used. Retries a few times: right after
+     * connecting, the AirPods may not accept the channel yet.
+     */
+    private suspend fun readExactBattery() {
+        // Keep trying while the service runs: the AirPods often refuse the channel for a few
+        // seconds right after connecting, and the link can drop when a bud goes back in the case.
+        var attempt = 0
+        while (currentCoroutineContext().isActive) {
+            attempt++
+            val device = AapProbe.connectedAirPods(this)
+            if (device != null) {
+                try {
+                    AapClient(device).battery().collect {
+                        attempt = 0
+                        ExactBattery.update(it)
+                        onStatusChanged()
+                    }
+                    Log.d(TAG, "AAP channel closed")
+                } catch (e: Exception) {
+                    Log.w(TAG, "AAP attempt $attempt failed: ${e.message}")
+                }
+            }
+            delay(if (attempt < 5) AAP_RETRY_MS else AAP_SLOW_RETRY_MS)
+        }
+    }
+
+    private suspend fun onStatusChanged() {
+        updateNotification()
+        ExactBattery.merge(tracker.latest)?.let { StatusStore.publish(this, it) }
+        StatusStore.setLive(this, true)
+    }
+
     private fun updateNotification() {
         // Show the last known values even if they are a bit old: better than "Reading…" again.
-        val status = tracker.latest ?: return
+        val status = ExactBattery.merge(tracker.latest) ?: return
         val text = BatteryNotification.summary(status)
         if (text == shownText) return
         shownText = text
@@ -130,6 +165,7 @@ class BatteryService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        ExactBattery.clear()
         if (bluetoothWatcherRegistered) unregisterReceiver(bluetoothWatcher)
         // The widget switches from "LIVE" to "UPDATED <time>".
         val app = applicationContext
@@ -141,5 +177,7 @@ class BatteryService : Service() {
         const val TAG = "BatteryService"
         const val GIVE_UP_MS = 2 * 60_000L
         const val SILENT_MS = 60_000L
+        const val AAP_RETRY_MS = 3_000L
+        const val AAP_SLOW_RETRY_MS = 30_000L
     }
 }
