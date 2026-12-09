@@ -14,6 +14,7 @@ import com.podbattery.ble.AirPodsScanner
 import com.podbattery.ble.AirPodsTracker
 import com.podbattery.ble.RawPacket
 import com.podbattery.ble.toHex
+import com.podbattery.data.StatusStore
 import com.podbattery.model.AirPodsStatus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -118,7 +119,11 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
     private fun onPacket(packet: RawPacket) {
         Log.d(TAG, "${packet.address} rssi=${packet.rssi} ${packet.bytes.toHex()}")
         latestByAddress[packet.address] = packet
-        tracker.onPacket(packet)
+        if (tracker.onPacket(packet)) {
+            tracker.latest?.let { status ->
+                viewModelScope.launch { StatusStore.publish(getApplication(), status) }
+            }
+        }
         refresh()
     }
 

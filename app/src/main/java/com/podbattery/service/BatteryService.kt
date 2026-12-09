@@ -3,6 +3,10 @@ package com.podbattery.service
 import android.Manifest
 import android.app.NotificationManager
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -12,6 +16,9 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.podbattery.ble.AirPodsScanner
 import com.podbattery.ble.AirPodsTracker
+import com.podbattery.ble.ProximityParser
+import com.podbattery.popup.PopupTrigger
+import com.podbattery.data.StatusStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,6 +39,16 @@ class BatteryService : Service() {
     private var scanJob: Job? = null
     private var shownText: String? = null
     private var startedAt = 0L
+    private var bluetoothWatcherRegistered = false
+
+    // Bluetooth off doesn't always produce an "AirPods disconnected" event, so watch it directly.
+    private val bluetoothWatcher = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> stopSelf()
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -43,7 +60,7 @@ class BatteryService : Service() {
             return START_NOT_STICKY
         }
 
-        BatteryNotification.ensureChannel(this)
+        BatteryNotification.ensureChannels(this)
         try {
             ServiceCompat.startForeground(
                 this,
@@ -58,20 +75,44 @@ class BatteryService : Service() {
             return START_NOT_STICKY
         }
 
+        if (!bluetoothWatcherRegistered) {
+            ContextCompat.registerReceiver(
+                this, bluetoothWatcher,
+                IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            bluetoothWatcherRegistered = true
+        }
+
         if (scanJob == null) {
             startedAt = System.currentTimeMillis()
             scanJob = scope.launch {
                 launch {
-                    // Give up if the AirPods never show up (e.g. too far from the phone).
                     while (isActive) {
                         delay(10_000)
-                        val elapsed = System.currentTimeMillis() - startedAt
-                        if (tracker.latest == null && elapsed > GIVE_UP_MS) stopSelf()
+                        val now = System.currentTimeMillis()
+                        // Give up if the AirPods never show up (e.g. too far from the phone).
+                        if (tracker.latest == null && now - startedAt > GIVE_UP_MS) stopSelf()
+                        // Not "live" if we haven't heard them for a while.
+                        if (tracker.latest != null && now - tracker.latestAt > SILENT_MS) {
+                            StatusStore.setLive(this@BatteryService, false)
+                        }
                     }
                 }
                 AirPodsScanner(this@BatteryService).scan(lowLatency = false)
                     .catch { e -> Log.w(TAG, "Scan stopped", e); stopSelf() }
-                    .collect { packet -> if (tracker.onPacket(packet)) updateNotification() }
+                    .collect { packet ->
+                        // Opening the lid connects the AirPods, so this faster scan often sees the
+                        // opening before the background scan does.
+                        ProximityParser.parse(packet.bytes, packet.rssi)?.let {
+                            PopupTrigger.onPacket(this@BatteryService, packet.bytes, it, "connection service")
+                        }
+                        if (tracker.onPacket(packet)) {
+                            updateNotification()
+                            tracker.latest?.let { StatusStore.publish(this@BatteryService, it) }
+                            StatusStore.setLive(this@BatteryService, true)
+                        }
+                    }
             }
         }
         return START_NOT_STICKY
@@ -89,11 +130,16 @@ class BatteryService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        if (bluetoothWatcherRegistered) unregisterReceiver(bluetoothWatcher)
+        // The widget switches from "LIVE" to "UPDATED <time>".
+        val app = applicationContext
+        CoroutineScope(Dispatchers.Default).launch { StatusStore.setLive(app, false) }
         super.onDestroy()
     }
 
     private companion object {
         const val TAG = "BatteryService"
         const val GIVE_UP_MS = 2 * 60_000L
+        const val SILENT_MS = 60_000L
     }
 }

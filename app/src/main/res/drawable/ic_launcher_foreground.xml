@@ -1,0 +1,25 @@
+<!-- Neon earbuds inside a glowing 270° ring (adaptive icon foreground, 108dp canvas; safe zone 21..87). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- ring glow + ring -->
+    <path android:pathData="M32.79,75.21 A30,30 0 1,1 75.21,75.21"
+        android:strokeColor="#00F0FF" android:strokeAlpha="0.25" android:strokeWidth="9"
+        android:strokeLineCap="round" android:fillColor="#00000000" />
+    <path android:pathData="M32.79,75.21 A30,30 0 1,1 75.21,75.21"
+        android:strokeColor="#00F0FF" android:strokeWidth="3.5"
+        android:strokeLineCap="round" android:fillColor="#00000000" />
+    <!-- magenta charge tick at the ring's gap -->
+    <path android:pathData="M51,79 L56,79"
+        android:strokeColor="#FF2BD6" android:strokeWidth="3.5" android:strokeLineCap="round" />
+    <!-- earbuds glow -->
+    <path android:pathData="M40,46 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 M50,50 L50,66 M56,46 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 M58,50 L58,66"
+        android:strokeColor="#FF2BD6" android:strokeAlpha="0.30" android:strokeWidth="8"
+        android:strokeLineCap="round" android:fillColor="#00000000" />
+    <!-- earbuds -->
+    <path android:pathData="M40,46 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 M50,50 L50,66 M56,46 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 M58,50 L58,66"
+        android:strokeColor="#D7E3FF" android:strokeWidth="3.5"
+        android:strokeLineCap="round" android:fillColor="#00000000" />
+</vector>

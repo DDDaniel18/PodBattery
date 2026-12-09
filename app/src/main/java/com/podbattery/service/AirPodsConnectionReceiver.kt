@@ -10,6 +10,12 @@ import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.podbattery.data.StatusStore
+import com.podbattery.popup.BackgroundScan
+import com.podbattery.popup.PopupTrigger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Android announces every Bluetooth connect/disconnect, even to closed apps. When the device is
@@ -33,6 +39,9 @@ class AirPodsConnectionReceiver : BroadcastReceiver() {
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
                 Log.d(TAG, "$name connected")
+                BackgroundScan.arm(context)
+                // AirPods connect right after the lid opens: the most reliable popup trigger.
+                PopupTrigger.onConnected(context)
                 try {
                     ContextCompat.startForegroundService(context, service)
                 } catch (e: Exception) {
@@ -42,6 +51,15 @@ class AirPodsConnectionReceiver : BroadcastReceiver() {
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                 Log.d(TAG, "$name disconnected")
                 context.stopService(service)
+                // Clear "LIVE" here too, in case the service was already gone.
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.Default).launch {
+                    try {
+                        StatusStore.setLive(context, false)
+                    } finally {
+                        pending.finish()
+                    }
+                }
             }
         }
     }

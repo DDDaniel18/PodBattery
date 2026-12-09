@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PodBattery</string>
+    <string name="widget_description">Battery of your AirPods: left, case and right</string>
 </resources>
