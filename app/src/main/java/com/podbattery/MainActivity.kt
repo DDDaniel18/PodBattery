@@ -1,8 +1,12 @@
 package com.podbattery
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -64,18 +68,30 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// Android 12 shows notifications without asking; 13+ needs POST_NOTIFICATIONS.
+private val NOTIFICATION_PERMISSIONS = buildList {
+    add(Manifest.permission.BLUETOOTH_CONNECT)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+}
+private val ALL_PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN) + NOTIFICATION_PERMISSIONS
+
 @Composable
 private fun App(vm: BatteryViewModel = viewModel()) {
     val context = LocalContext.current
-    var hasPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) ==
-                PackageManager.PERMISSION_GRANTED
-        )
-    }
+    fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    // Scan = see the battery on this screen. Connect + notifications = the connection notification.
+    var hasPermission by remember { mutableStateOf(granted(Manifest.permission.BLUETOOTH_SCAN)) }
+    var notificationsReady by remember { mutableStateOf(NOTIFICATION_PERMISSIONS.all(::granted)) }
     val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted -> hasPermission = granted }
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        hasPermission = granted(Manifest.permission.BLUETOOTH_SCAN)
+        notificationsReady = NOTIFICATION_PERMISSIONS.all(::granted)
+    }
+    val requestAll = { permissionLauncher.launch(ALL_PERMISSIONS) }
+    val enableBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
     // Scan only while the app is visible.
     LifecycleStartEffect(hasPermission) {
@@ -100,9 +116,19 @@ private fun App(vm: BatteryViewModel = viewModel()) {
                 !hasPermission -> {
                     Text("Nearby devices permission is needed to read the AirPods broadcast.")
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = { permissionLauncher.launch(Manifest.permission.BLUETOOTH_SCAN) }) {
-                        Text("Grant permission")
-                    }
+                    Button(onClick = requestAll) { Text("Grant permissions") }
+                }
+                state.bluetoothOff -> {
+                    Text("Bluetooth is off. Turn it on to read your AirPods' battery.")
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = {
+                        // Scanning resumes automatically once Bluetooth is on.
+                        if (granted(Manifest.permission.BLUETOOTH_CONNECT)) {
+                            enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                        } else {
+                            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                        }
+                    }) { Text("Turn on Bluetooth") }
                 }
                 state.error != null -> {
                     Text(state.error!!, color = MaterialTheme.colorScheme.error)
@@ -111,6 +137,16 @@ private fun App(vm: BatteryViewModel = viewModel()) {
                 }
                 state.status == null -> Text("Looking for your AirPods Pro 3… open the case next to the phone.")
                 else -> BatteryRow(state.status!!)
+            }
+
+            if (hasPermission && !notificationsReady) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Allow notifications to see the battery whenever your AirPods connect.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = requestAll) { Text("Enable notification") }
             }
 
             Spacer(Modifier.height(24.dp))

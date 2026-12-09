@@ -22,12 +22,17 @@ class RawPacket(
 class AirPodsScanner(context: Context) {
     private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
 
-    // Caller must hold BLUETOOTH_SCAN (requested in MainActivity before scanning starts).
+    val isBluetoothOn: Boolean get() = adapter?.isEnabled == true
+
+    /**
+     * Caller must hold BLUETOOTH_SCAN.
+     * [lowLatency] = fastest updates for the open screen; false = battery-friendly for background.
+     */
     @SuppressLint("MissingPermission")
-    fun scan(): Flow<RawPacket> = callbackFlow {
+    fun scan(lowLatency: Boolean = true): Flow<RawPacket> = callbackFlow {
         val scanner = adapter?.bluetoothLeScanner
         if (scanner == null) {
-            close(IllegalStateException("Bluetooth is off or unavailable"))
+            close(IllegalStateException("Bluetooth is off. Turn it on to read your AirPods."))
             return@callbackFlow
         }
 
@@ -39,7 +44,7 @@ class AirPodsScanner(context: Context) {
             }
 
             override fun onScanFailed(errorCode: Int) {
-                close(IllegalStateException("BLE scan failed (error $errorCode)"))
+                close(IllegalStateException(scanFailedMessage(errorCode)))
             }
         }
 
@@ -52,10 +57,24 @@ class AirPodsScanner(context: Context) {
             )
             .build()
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setScanMode(if (lowLatency) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED)
             .build()
 
-        scanner.startScan(listOf(filter), settings, callback)
+        try {
+            scanner.startScan(listOf(filter), settings, callback)
+        } catch (e: IllegalStateException) {
+            // Thrown when Bluetooth turns off between the check above and the call.
+            close(IllegalStateException("Bluetooth is off. Turn it on to read your AirPods.", e))
+        }
         awaitClose { runCatching { scanner.stopScan(callback) } }
+    }
+
+    private fun scanFailedMessage(errorCode: Int): String = when (errorCode) {
+        ScanCallback.SCAN_FAILED_SCANNING_TOO_FREQUENTLY ->
+            "Android paused scanning because it was restarted too often. Wait 30 seconds, then tap Retry."
+        ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED ->
+            "This phone doesn't support the Bluetooth scan PodBattery needs."
+        else ->
+            "Bluetooth scan failed (code $errorCode). Turn Bluetooth off and on, then tap Retry."
     }
 }
