@@ -14,6 +14,7 @@ import com.podbattery.ble.AapProbe
 import com.podbattery.ble.AirPodsScanner
 import com.podbattery.ble.AirPodsTracker
 import com.podbattery.ble.ExactBattery
+import com.podbattery.ble.CapturedPacket
 import com.podbattery.ble.RawPacket
 import com.podbattery.ble.toHex
 import com.podbattery.data.StatusStore
@@ -37,6 +38,9 @@ data class UiState(
     val status: AirPodsStatus? = null,
     /** Latest raw packet per device address, strongest first: debug view. */
     val packets: List<RawPacket> = emptyList(),
+    /** Every received packet, newest last (Wireshark-style log, capped). */
+    val capture: List<CapturedPacket> = emptyList(),
+    val captureStart: Long = System.currentTimeMillis(),
     /** Clock used to show packet ages in the debug view. */
     val now: Long = 0L,
     /** Result of the AAP connection experiment (debug panel). */
@@ -47,6 +51,8 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
     private val scanner = AirPodsScanner(app)
     private val tracker = AirPodsTracker()
     private val latestByAddress = LinkedHashMap<String, RawPacket>()
+    private val capture = ArrayDeque<CapturedPacket>()
+    private var captureSeq = 0
     private var scanJob: Job? = null
 
     private val _state = MutableStateFlow(UiState())
@@ -131,6 +137,8 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
     private fun onPacket(packet: RawPacket) {
         Log.d(TAG, "${packet.address} rssi=${packet.rssi} ${packet.bytes.toHex()}")
         latestByAddress[packet.address] = packet
+        capture.addLast(CapturedPacket(++captureSeq, packet))
+        while (capture.size > CAPTURE_MAX) capture.removeFirst()
         if (tracker.onPacket(packet)) {
             tracker.latest?.let { status ->
                 viewModelScope.launch { StatusStore.publish(getApplication(), status) }
@@ -144,10 +152,17 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
         // Apple devices rotate their MAC address, so drop entries we haven't heard from recently.
         latestByAddress.values.removeAll { now - it.timestamp > PACKET_STALE_MS }
         val sorted = latestByAddress.values.sortedByDescending { it.rssi }
-        _state.update { it.copy(packets = sorted, now = now, status = ExactBattery.merge(tracker.current(now))) }
+        _state.update { it.copy(packets = sorted, capture = capture.toList(), now = now, status = ExactBattery.merge(tracker.current(now))) }
+    }
+
+    fun clearCapture() {
+        capture.clear()
+        captureSeq = 0
+        _state.update { it.copy(capture = emptyList(), captureStart = System.currentTimeMillis()) }
     }
 
     private companion object {
+        const val CAPTURE_MAX = 300
         const val TAG = "PodsRaw"
 
         /** Debug list: forget addresses after this long. */

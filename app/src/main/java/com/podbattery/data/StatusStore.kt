@@ -54,7 +54,8 @@ object StatusStore {
         return true
     }
 
-    private suspend fun refreshWidgets(context: Context) {
+    /** Redraw all widgets (new data or new appearance). */
+    suspend fun refreshWidgets(context: Context) {
         val ids = GlanceAppWidgetManager(context).getGlanceIds(BatteryWidget::class.java)
         val version = System.nanoTime()
         ids.forEach { id ->

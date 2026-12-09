@@ -52,8 +52,9 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.podbattery.MainActivity
 import com.podbattery.model.AirPodsStatus
 import com.podbattery.ui.BudRing
-import com.podbattery.ui.theme.Cyber
-import com.podbattery.ui.theme.CyberTheme
+import com.podbattery.ui.theme.AppTheme
+import com.podbattery.ui.theme.LocalSkin
+import com.podbattery.ui.theme.StylePrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -108,7 +109,7 @@ object PopupOverlay {
             setViewTreeLifecycleOwner(newOwner)
             setViewTreeSavedStateRegistryOwner(newOwner)
             setContent {
-                CyberTheme {
+                AppTheme(StylePrefs.get(context)) {
                     val current by status.collectAsState()
                     val shown by visible.collectAsState()
                     current?.let { s ->
@@ -165,7 +166,8 @@ private fun PopupCard(
 ) {
     val transition = remember { MutableTransitionState(false) }
     transition.targetState = visible
-    val shape = RoundedCornerShape(32.dp)
+    val skin = LocalSkin.current
+    val shape = RoundedCornerShape(if (skin.isCyber) 32.dp else 38.dp)
 
     AnimatedVisibility(
         visibleState = transition,
@@ -182,8 +184,8 @@ private fun PopupCard(
                 Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(Cyber.Panel)
-                    .border(1.dp, Cyber.Cyan.copy(alpha = 0.5f), shape)
+                    .background(skin.panel)
+                    .then(if (skin.isCyber) Modifier.border(1.dp, skin.accent.copy(alpha = 0.5f), shape) else Modifier)
                     .clickable(onClick = onOpen)
                     .padding(horizontal = 16.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -192,7 +194,7 @@ private fun PopupCard(
                     Spacer(Modifier.width(32.dp))
                     Text(
                         status.modelName,
-                        color = Cyber.Text,
+                        color = skin.text,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 18.sp,
                         modifier = Modifier.weight(1f),
@@ -202,11 +204,11 @@ private fun PopupCard(
                         Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Cyber.Dim.copy(alpha = 0.3f))
+                            .background(skin.dim.copy(alpha = 0.3f))
                             .clickable(onClick = onClose),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("✕", color = Cyber.Text, fontSize = 14.sp)
+                        Text("✕", color = skin.text, fontSize = 14.sp)
                     }
                 }
                 Spacer(Modifier.height(14.dp))

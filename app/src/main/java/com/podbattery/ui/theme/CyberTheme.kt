@@ -1,8 +1,5 @@
 package com.podbattery.ui.theme
 
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 
@@ -27,21 +24,4 @@ object Cyber {
         percent <= 50 -> Yellow
         else -> Cyan
     }
-}
-
-@Composable
-fun CyberTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Cyber.Cyan,
-            onPrimary = Cyber.Background,
-            secondary = Cyber.Magenta,
-            background = Cyber.Background,
-            onBackground = Cyber.Text,
-            surface = Cyber.Background,
-            onSurface = Cyber.Text,
-            error = Cyber.Red,
-        ),
-        content = content,
-    )
 }

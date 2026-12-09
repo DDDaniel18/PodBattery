@@ -5,10 +5,10 @@ import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,14 +31,18 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -51,35 +55,47 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.podbattery.ble.RawPacket
-import com.podbattery.ble.toHex
+import com.podbattery.data.StatusStore
 import com.podbattery.model.AirPodsStatus
 import com.podbattery.popup.BackgroundScan
 import com.podbattery.popup.PopupOverlay
+import com.podbattery.ui.ActionButton
 import com.podbattery.ui.BatteryViewModel
-import com.podbattery.ui.BlinkingText
+import com.podbattery.ui.BodyText
 import com.podbattery.ui.BudRing
 import com.podbattery.ui.CaseBar
-import com.podbattery.ui.CyberButton
-import com.podbattery.ui.CyberPanel
-import com.podbattery.ui.MonoText
-import com.podbattery.ui.Radar
+import com.podbattery.ui.PacketInspector
+import com.podbattery.ui.Panel
+import com.podbattery.ui.SearchingText
 import com.podbattery.ui.SectionLabel
+import com.podbattery.ui.Segmented
 import com.podbattery.ui.StatusDot
 import com.podbattery.ui.UiState
-import com.podbattery.ui.cyberGrid
-import com.podbattery.ui.theme.Cyber
-import com.podbattery.ui.theme.CyberTheme
+import com.podbattery.ui.skinBackground
+import com.podbattery.ui.theme.AppStyle
+import com.podbattery.ui.theme.AppTheme
+import com.podbattery.ui.theme.LocalSkin
+import com.podbattery.ui.theme.StylePrefs
+import kotlinx.coroutines.launch
+import com.podbattery.ui.Searching as SearchingAnimation
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-        )
         setContent {
-            CyberTheme {
+            val style by StylePrefs.flow(this).collectAsState()
+            val current = style ?: AppStyle.CYBER
+            AppTheme(current) {
+                val skin = LocalSkin.current
+                // Status bar icons: light on dark backgrounds, dark on light ones.
+                LaunchedEffect(skin.dark) {
+                    val bars = if (skin.dark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+                }
                 // English-only UI with physical Left/Right: keep it left-to-right in every language.
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { App() }
             }
@@ -97,6 +113,7 @@ private val ALL_PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN) + NOTI
 @Composable
 private fun App(vm: BatteryViewModel = viewModel()) {
     val context = LocalContext.current
+    val skin = LocalSkin.current
     fun granted(permission: String) =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
@@ -112,9 +129,9 @@ private fun App(vm: BatteryViewModel = viewModel()) {
     val requestAll = { permissionLauncher.launch(ALL_PERMISSIONS) }
     val enableBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
-    // Scan only while the app is visible; (re-)arm the case-open popup scan every time.
     var overlayAllowed by remember { mutableStateOf(PopupOverlay.canShow(context)) }
 
+    // Scan only while the app is visible; (re-)arm the case-open popup scan every time.
     LifecycleStartEffect(hasPermission) {
         // Re-check when coming back from the "Display over other apps" settings screen.
         overlayAllowed = PopupOverlay.canShow(context)
@@ -131,7 +148,7 @@ private fun App(vm: BatteryViewModel = viewModel()) {
     Column(
         Modifier
             .fillMaxSize()
-            .cyberGrid()
+            .skinBackground(skin)
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -141,15 +158,15 @@ private fun App(vm: BatteryViewModel = viewModel()) {
 
         when {
             !hasPermission -> Notice(
-                accent = Cyber.Magenta,
-                title = "ACCESS REQUIRED",
+                accent = skin.accent2,
+                title = "Access required",
                 message = "Nearby devices permission is needed to read the AirPods broadcast.",
                 action = "Grant permissions",
                 onAction = requestAll,
             )
             state.bluetoothOff -> Notice(
-                accent = Cyber.Yellow,
-                title = "BLUETOOTH OFFLINE",
+                accent = skin.mid,
+                title = "Bluetooth is off",
                 message = "Turn Bluetooth on to read your AirPods' battery.",
                 action = "Turn on Bluetooth",
                 onAction = {
@@ -162,25 +179,27 @@ private fun App(vm: BatteryViewModel = viewModel()) {
                 },
             )
             state.error != null -> Notice(
-                accent = Cyber.Red,
-                title = "SCAN FAILURE",
+                accent = skin.low,
+                title = "Scan failed",
                 message = state.error!!,
                 action = "Retry",
                 onAction = vm::start,
             )
-            state.status == null -> Searching()
+            state.status == null -> SearchingPanel()
             else -> Dashboard(state.status!!)
         }
 
         if (hasPermission && !notificationsReady) {
             Notice(
-                accent = Cyber.Magenta,
-                title = "ALERTS DISABLED",
+                accent = skin.accent2,
+                title = "Alerts disabled",
                 message = "Allow notifications to see the battery when your AirPods connect and when you open the case.",
                 action = "Enable alerts",
                 onAction = requestAll,
             )
         }
+
+        AppearancePanel()
 
         if (hasPermission) {
             PopupPanel(
@@ -194,53 +213,59 @@ private fun App(vm: BatteryViewModel = viewModel()) {
             )
         }
 
-        DebugPanel(state.packets, state.now, showDebug, state.probeResult, vm::runProbe) { showDebug = it }
+        DebugPanel(state, showDebug, vm::runProbe, vm::clearCapture) { showDebug = it }
     }
 }
 
 @Composable
 private fun Header(state: UiState, hasPermission: Boolean) {
+    val skin = LocalSkin.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(
-                "PODBATTERY",
-                color = Cyber.Cyan,
-                fontFamily = Cyber.Mono,
-                fontWeight = FontWeight.Bold,
-                fontSize = 26.sp,
-                letterSpacing = 4.sp,
-                style = TextStyle(shadow = Shadow(Cyber.Cyan, Offset.Zero, 28f)),
-            )
-            SectionLabel("airpods link")
+            if (skin.isCyber) {
+                Text(
+                    "PODBATTERY",
+                    color = skin.accent,
+                    fontFamily = skin.font,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp,
+                    letterSpacing = 4.sp,
+                    style = TextStyle(shadow = Shadow(skin.accent, Offset.Zero, 28f)),
+                )
+                SectionLabel("airpods link")
+            } else {
+                Text("PodBattery", color = skin.text, fontWeight = FontWeight.Bold, fontSize = 34.sp)
+            }
         }
         when {
-            !hasPermission -> StatusDot("LOCKED", Cyber.Magenta, pulsing = false)
-            state.bluetoothOff -> StatusDot("BT OFF", Cyber.Yellow, pulsing = false)
-            state.error != null -> StatusDot("ERROR", Cyber.Red, pulsing = true)
-            state.status != null -> StatusDot("LINKED", Cyber.Terminal, pulsing = true)
-            else -> StatusDot("SCANNING", Cyber.Cyan, pulsing = true)
+            !hasPermission -> StatusDot("Locked", skin.accent2, pulsing = false)
+            state.bluetoothOff -> StatusDot("Bluetooth off", skin.mid, pulsing = false)
+            state.error != null -> StatusDot("Error", skin.low, pulsing = true)
+            state.status != null -> StatusDot(if (skin.isCyber) "Linked" else "Connected", skin.good.takeIf { !skin.isCyber } ?: skin.terminal, pulsing = true)
+            else -> StatusDot("Scanning", skin.accent, pulsing = true)
         }
     }
 }
 
 @Composable
 private fun Dashboard(status: AirPodsStatus) {
+    val skin = LocalSkin.current
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        CyberPanel(Modifier.fillMaxWidth()) {
+        Panel(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    status.modelName.uppercase(),
-                    color = Cyber.Text,
-                    fontFamily = Cyber.Mono,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    letterSpacing = 2.sp,
+                    if (skin.isCyber) status.modelName.uppercase() else status.modelName,
+                    color = skin.text,
+                    fontFamily = skin.font,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (skin.isCyber) 15.sp else 17.sp,
+                    letterSpacing = if (skin.isCyber) 2.sp else 0.sp,
                     modifier = Modifier.weight(1f),
                 )
-                if (status.exact) {
-                    MonoText("EXACT · AAP", color = Cyber.Terminal, size = 11)
-                } else {
-                    MonoText("SIG ${status.rssi} dBm", color = Cyber.Dim, size = 11)
+                when {
+                    status.exact && skin.isCyber -> BodyText("EXACT · AAP", color = skin.terminal, size = 11)
+                    status.exact -> BodyText("Exact", color = skin.dim, size = 11)
+                    else -> BodyText(if (skin.isCyber) "SIG ${status.rssi} dBm" else "${status.rssi} dBm", color = skin.dim, size = 11)
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -254,104 +279,125 @@ private fun Dashboard(status: AirPodsStatus) {
 }
 
 @Composable
-private fun Searching() {
-    CyberPanel(Modifier.fillMaxWidth()) {
+private fun SearchingPanel() {
+    val skin = LocalSkin.current
+    Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Radar(Modifier.padding(vertical = 12.dp))
-            BlinkingText("SCANNING FOR AIRPODS PRO 3")
+            SearchingAnimation()
+            SearchingText(if (skin.isCyber) "Scanning for AirPods Pro 3" else "Looking for your AirPods")
             Spacer(Modifier.height(6.dp))
-            MonoText("Open the case next to your phone.", color = Cyber.Dim, size = 12)
+            BodyText("Open the case next to your phone.", color = skin.dim, size = 12)
         }
     }
 }
 
 @Composable
-private fun Notice(
-    accent: androidx.compose.ui.graphics.Color,
-    title: String,
-    message: String,
-    action: String,
-    onAction: () -> Unit,
-) {
-    CyberPanel(Modifier.fillMaxWidth(), accent = accent) {
+private fun Notice(accent: Color, title: String, message: String, action: String, onAction: () -> Unit) {
+    Panel(Modifier.fillMaxWidth(), accent = accent) {
         SectionLabel(title, color = accent)
         Spacer(Modifier.height(8.dp))
-        MonoText(message)
+        BodyText(message)
         Spacer(Modifier.height(12.dp))
-        CyberButton(action, onAction, accent)
+        ActionButton(action, onAction, accent)
+    }
+}
+
+@Composable
+private fun AppearancePanel() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val style by StylePrefs.flow(context).collectAsState()
+    Panel(Modifier.fillMaxWidth()) {
+        SectionLabel("Appearance")
+        Spacer(Modifier.height(10.dp))
+        Segmented(
+            options = listOf(AppStyle.CYBER to "Cyber", AppStyle.APPLE to "Apple"),
+            selected = style ?: AppStyle.CYBER,
+            onSelect = {
+                StylePrefs.set(context, it)
+                scope.launch { StatusStore.refreshWidgets(context) } // widget follows the style
+            },
+        )
     }
 }
 
 @Composable
 private fun PopupPanel(overlayAllowed: Boolean, onAllowOverlay: () -> Unit, onTest: (() -> Unit)?) {
-    CyberPanel(Modifier.fillMaxWidth(), accent = Cyber.Cyan.copy(alpha = 0.6f)) {
-        SectionLabel("case-open popup")
+    val skin = LocalSkin.current
+    Panel(Modifier.fillMaxWidth()) {
+        SectionLabel("Case-open popup")
         Spacer(Modifier.height(8.dp))
         if (overlayAllowed) {
-            MonoText("Mode: iPhone-style card over other apps.")
+            BodyText("Card slides up over any app when you open the case.")
             Spacer(Modifier.height(12.dp))
             if (onTest != null) {
-                CyberButton("Test popup", onTest)
+                ActionButton("Test popup", onTest)
             } else {
-                MonoText("Open the case to enable the test button.", color = Cyber.Dim, size = 12)
+                BodyText("Open the case to enable the test button.", color = skin.dim, size = 12)
             }
         } else {
-            MonoText("Mode: drop-down notification. For the iPhone-style card, allow \"Display over other apps\".")
+            BodyText("Using a drop-down notification. For the iPhone-style card, allow \"Display over other apps\".")
             Spacer(Modifier.height(12.dp))
-            CyberButton("Allow overlay", onAllowOverlay)
+            ActionButton("Allow overlay", onAllowOverlay)
         }
     }
 }
 
 @Composable
 private fun DebugPanel(
-    packets: List<RawPacket>,
-    now: Long,
+    state: UiState,
     expanded: Boolean,
-    probeResult: String?,
     onProbe: () -> Unit,
+    onClear: () -> Unit,
     onExpandedChange: (Boolean) -> Unit,
 ) {
-    CyberPanel(Modifier.fillMaxWidth(), accent = Cyber.Magenta.copy(alpha = 0.6f)) {
+    val skin = LocalSkin.current
+    Panel(Modifier.fillMaxWidth(), accent = skin.accent2.copy(alpha = 0.6f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("SYS.DEBUG", color = Cyber.Magenta, fontFamily = Cyber.Mono, fontSize = 13.sp, letterSpacing = 2.sp)
-                SectionLabel("raw packets: ${packets.size}")
+                if (skin.isCyber) {
+                    Text("SYS.DEBUG", color = skin.accent2, fontFamily = skin.font, fontSize = 13.sp, letterSpacing = 2.sp)
+                } else {
+                    Text("Debug", color = skin.text, fontSize = 17.sp)
+                }
+                SectionLabel("Captured packets: ${state.capture.size}")
             }
             Switch(
                 checked = expanded,
                 onCheckedChange = onExpandedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Cyber.Background,
-                    checkedTrackColor = Cyber.Magenta,
-                    uncheckedThumbColor = Cyber.Dim,
-                    uncheckedTrackColor = Cyber.Background,
-                    uncheckedBorderColor = Cyber.Dim,
-                ),
+                colors = if (skin.isCyber) {
+                    SwitchDefaults.colors(
+                        checkedThumbColor = skin.background,
+                        checkedTrackColor = skin.accent2,
+                        uncheckedThumbColor = skin.dim,
+                        uncheckedTrackColor = skin.background,
+                        uncheckedBorderColor = skin.dim,
+                    )
+                } else {
+                    SwitchDefaults.colors(checkedTrackColor = skin.good, checkedThumbColor = Color.White)
+                },
             )
         }
         if (expanded) {
             Spacer(Modifier.height(12.dp))
-            CyberButton("Run AAP probe", onProbe, Cyber.Magenta)
-            probeResult?.let {
+            PacketInspector(state.capture, state.captureStart, onClear)
+            Spacer(Modifier.height(16.dp))
+            ActionButton("Run AAP probe", onProbe, skin.accent2)
+            state.probeResult?.let {
                 Spacer(Modifier.height(8.dp))
                 val color = when {
-                    it.startsWith("SUCCESS") -> Cyber.Terminal
-                    it.startsWith("Running") -> Cyber.Cyan
-                    else -> Cyber.Red
+                    it.startsWith("SUCCESS") -> skin.good
+                    it.startsWith("Running") -> skin.accent
+                    else -> skin.low
                 }
-                MonoText("> $it", color = color, size = 12)
-            }
-            if (packets.isEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                MonoText("> no packets", color = Cyber.Terminal, size = 11)
-            }
-            packets.forEach { p ->
-                Spacer(Modifier.height(10.dp))
-                val ageSec = (now - p.timestamp).coerceAtLeast(0) / 1000
-                MonoText("> ${p.address}  rssi ${p.rssi}  ${ageSec}s ago", color = Cyber.Dim, size = 11)
-                MonoText(p.bytes.toHex(), color = Cyber.Terminal, size = 11)
+                DebugLine("> $it", color)
             }
         }
     }
+}
+
+/** Debug output stays monospace in both styles. */
+@Composable
+private fun DebugLine(text: String, color: Color) {
+    Text(text, color = color, fontFamily = com.podbattery.ui.theme.Cyber.Mono, fontSize = 11.sp, lineHeight = 16.sp)
 }

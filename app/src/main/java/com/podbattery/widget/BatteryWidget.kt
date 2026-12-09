@@ -30,7 +30,9 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.podbattery.MainActivity
 import com.podbattery.data.StatusStore
-import com.podbattery.ui.theme.Cyber
+import com.podbattery.ui.theme.AppStyle
+import com.podbattery.ui.theme.StylePrefs
+import com.podbattery.ui.theme.appleSkin
 import androidx.glance.unit.ColorProvider
 import java.text.DateFormat
 import java.util.Date
@@ -44,7 +46,8 @@ class BatteryWidget : GlanceAppWidget() {
             val version = currentState(StatusStore.WIDGET_VERSION)
             val snapshot = remember(version) { StatusStore.read(context) }
             val time = snapshot?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at)) }
-            WidgetContent(snapshot, time, rtl)
+            val look = if (StylePrefs.get(context) == AppStyle.APPLE) WidgetLook.Apple else WidgetLook.Cyber
+            WidgetContent(snapshot, time, rtl, look)
         }
     }
 }
@@ -53,21 +56,55 @@ class BatteryWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = BatteryWidget()
 }
 
+/** Widget colors per appearance. Apple colors follow the phone's light/dark mode. */
+private class WidgetLook(
+    val background: ColorProvider,
+    val text: ColorProvider,
+    val dim: ColorProvider,
+    val live: ColorProvider,
+    val mono: Boolean,
+    val level: (Int?) -> ColorProvider,
+) {
+    companion object {
+        val Cyber = WidgetLook(
+            background = FixedColor(com.podbattery.ui.theme.Cyber.Background),
+            text = FixedColor(com.podbattery.ui.theme.Cyber.Text),
+            dim = FixedColor(com.podbattery.ui.theme.Cyber.Dim),
+            live = FixedColor(com.podbattery.ui.theme.Cyber.Terminal),
+            mono = true,
+            level = { FixedColor(com.podbattery.ui.theme.Cyber.levelColor(it)) },
+        )
+
+        private val light = appleSkin(dark = false)
+        private val dark = appleSkin(dark = true)
+        val Apple = WidgetLook(
+            background = DayNight(light.panel, dark.panel),
+            text = DayNight(light.text, dark.text),
+            dim = DayNight(light.dim, dark.dim),
+            live = DayNight(light.good, dark.good),
+            mono = false,
+            level = { p -> if (p == null) DayNight(light.dim, dark.dim) else DayNight(light.levelColor(p), dark.levelColor(p)) },
+        )
+    }
+}
+
 @Composable
-private fun WidgetContent(snapshot: StatusStore.Snapshot?, time: String?, rtl: Boolean) {
-    val secondary = TextStyle(color = ColorProvider(Cyber.Dim), fontSize = 11.sp, fontFamily = GlanceFontFamily.Monospace)
+private fun WidgetContent(snapshot: StatusStore.Snapshot?, time: String?, rtl: Boolean, look: WidgetLook) {
+    val font = if (look.mono) GlanceFontFamily.Monospace else null
+    val secondary = TextStyle(color = look.dim, fontSize = 11.sp, fontFamily = font)
+    fun label(text: String) = if (look.mono) text.uppercase() else text
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(Cyber.Background)
-            .cornerRadius(16.dp)
+            .background(look.background)
+            .cornerRadius(if (look.mono) 16.dp else 22.dp)
             .padding(12.dp)
             .clickable(actionStartActivity<MainActivity>()),
         verticalAlignment = Alignment.CenterVertically,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (snapshot == null) {
-            Text("> OPEN PODBATTERY NEAR YOUR AIRPODS", style = secondary)
+            Text(label("Open PodBattery near your AirPods"), style = secondary)
         } else {
             val s = snapshot.status
             val cells = listOf(
@@ -77,33 +114,37 @@ private fun WidgetContent(snapshot: StatusStore.Snapshot?, time: String?, rtl: B
             )
             // Widgets follow the phone's language direction; keep Left physically on the left.
             Row(GlanceModifier.fillMaxWidth()) {
-                (if (rtl) cells.reversed() else cells).forEach { (label, percent, charging) ->
+                (if (rtl) cells.reversed() else cells).forEach { (name, percent, charging) ->
                     Column(
                         modifier = GlanceModifier.defaultWeight(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(label.uppercase(), style = secondary)
+                        Text(label(name), style = secondary)
                         Text(
                             (percent?.let { "$it%" } ?: "--") + if (charging) "⚡" else "",
                             style = TextStyle(
-                                color = ColorProvider(Cyber.levelColor(percent)),
+                                color = if (look.mono) look.level(percent) else look.text,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = GlanceFontFamily.Monospace,
+                                fontFamily = font,
                             ),
                         )
                     }
                 }
             }
             Spacer(GlanceModifier.height(4.dp))
-            val freshness = if (snapshot.live) "● LIVE" else "UPDATED $time"
+            val freshness = if (snapshot.live) label("● Live") else label("Updated $time")
             Text(
-                "// ${s.modelName.uppercase()} · $freshness",
-                style = secondary.copy(
-                    fontSize = 10.sp,
-                    color = ColorProvider(if (snapshot.live) Cyber.Terminal else Cyber.Dim),
-                ),
+                if (look.mono) "// ${s.modelName.uppercase()} · $freshness" else "${s.modelName} · $freshness",
+                style = secondary.copy(fontSize = 10.sp, color = if (snapshot.live) look.live else look.dim),
             )
         }
     }
 }
+
+@Suppress("FunctionName")
+private fun FixedColor(color: androidx.compose.ui.graphics.Color): ColorProvider = ColorProvider(color)
+
+@Suppress("FunctionName")
+private fun DayNight(day: androidx.compose.ui.graphics.Color, night: androidx.compose.ui.graphics.Color): ColorProvider =
+    androidx.glance.color.ColorProvider(day = day, night = night)
