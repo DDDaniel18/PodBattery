@@ -122,7 +122,11 @@ private fun App(vm: BatteryViewModel = viewModel()) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(state.packets, key = { it.address }) { p ->
                         Column(Modifier.padding(top = 8.dp)) {
-                            Text("${p.address}  rssi ${p.rssi}", style = MaterialTheme.typography.labelMedium)
+                            val ageSec = ((state.now - p.timestamp).coerceAtLeast(0) / 1000)
+                            Text(
+                                "${p.address}  ·  rssi ${p.rssi}  ·  ${ageSec}s ago",
+                                style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
+                            )
                             // Force LTR so RTL languages don't reorder the bytes.
                             Text(
                                 p.bytes.toHex(),
