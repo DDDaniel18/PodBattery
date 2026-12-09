@@ -59,13 +59,22 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
         val cutoff = System.currentTimeMillis() - STALE_AFTER_MS
         latestByAddress.values.removeAll { it.timestamp < cutoff }
 
+        // The broadcast has no per-device ID, so "mine" = the right model, close to the phone.
         val sorted = latestByAddress.values.sortedByDescending { it.rssi }
-        val nearest = sorted.firstNotNullOfOrNull { ProximityParser.parse(it.bytes, it.rssi) }
+        val nearest = sorted
+            .filter { it.rssi >= MIN_RSSI }
+            .firstNotNullOfOrNull { p ->
+                ProximityParser.parse(p.bytes, p.rssi)?.takeIf { it.modelId == MY_MODEL_ID }
+            }
         _state.update { it.copy(packets = sorted, status = nearest) }
     }
 
     private companion object {
         const val TAG = "PodsRaw"
         const val STALE_AFTER_MS = 10_000L
+        const val MY_MODEL_ID = AirPodsStatus.AIRPODS_PRO_3
+
+        /** About a metre from the phone; your AirPods measured -25 to -40 dBm next to it. */
+        const val MIN_RSSI = -60
     }
 }

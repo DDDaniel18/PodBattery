@@ -23,18 +23,25 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -42,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.podbattery.ble.toHex
 import com.podbattery.model.AirPodsStatus
+import com.podbattery.model.LidState
 import com.podbattery.ui.BatteryViewModel
 
 class MainActivity : ComponentActivity() {
@@ -76,6 +84,7 @@ private fun App(vm: BatteryViewModel = viewModel()) {
     }
 
     val state by vm.state.collectAsStateWithLifecycle()
+    var showDebug by rememberSaveable { mutableStateOf(false) }
 
     Scaffold { padding ->
         Column(
@@ -100,17 +109,31 @@ private fun App(vm: BatteryViewModel = viewModel()) {
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = vm::start) { Text("Retry") }
                 }
-                state.status == null -> Text("Looking for AirPods… open the case near the phone.")
+                state.status == null -> Text("Looking for your AirPods Pro 3… open the case next to the phone.")
                 else -> BatteryRow(state.status!!)
             }
 
             Spacer(Modifier.height(24.dp))
-            Text("Raw packets (debug)", style = MaterialTheme.typography.titleMedium)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.packets, key = { it.address }) { p ->
-                    Column(Modifier.padding(top = 8.dp)) {
-                        Text("${p.address}  rssi ${p.rssi}", style = MaterialTheme.typography.labelMedium)
-                        Text(p.bytes.toHex(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Raw packets (debug)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Switch(checked = showDebug, onCheckedChange = { showDebug = it })
+            }
+            if (showDebug) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(state.packets, key = { it.address }) { p ->
+                        Column(Modifier.padding(top = 8.dp)) {
+                            Text("${p.address}  rssi ${p.rssi}", style = MaterialTheme.typography.labelMedium)
+                            // Force LTR so RTL languages don't reorder the bytes.
+                            Text(
+                                p.bytes.toHex(),
+                                modifier = Modifier.fillMaxWidth(),
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    textDirection = TextDirection.Ltr,
+                                    textAlign = TextAlign.Left,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -121,18 +144,32 @@ private fun App(vm: BatteryViewModel = viewModel()) {
 @Composable
 private fun BatteryRow(status: AirPodsStatus) {
     Column {
-        Text("${status.modelName}  ·  rssi ${status.rssi}", style = MaterialTheme.typography.labelLarge)
+        val lid = when (status.lid) {
+            LidState.OPEN -> "  ·  case open"
+            LidState.CLOSED -> "  ·  case closed"
+            LidState.UNKNOWN -> ""
+        }
+        Text("${status.modelName}$lid", style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BatteryCard("Left", status.left, status.leftCharging, Modifier.weight(1f))
-            BatteryCard("Right", status.right, status.rightCharging, Modifier.weight(1f))
-            BatteryCard("Case", status.case, status.caseCharging, Modifier.weight(1f))
+        // Left/Right are physical sides, so keep this row left-to-right even in RTL languages.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BatteryCard("Left", status.left, status.leftCharging, status.leftInEar, Modifier.weight(1f))
+                BatteryCard("Case", status.case, status.caseCharging, inEar = false, Modifier.weight(1f))
+                BatteryCard("Right", status.right, status.rightCharging, status.rightInEar, Modifier.weight(1f))
+            }
         }
     }
 }
 
 @Composable
-private fun BatteryCard(label: String, percent: Int?, charging: Boolean, modifier: Modifier = Modifier) {
+private fun BatteryCard(
+    label: String,
+    percent: Int?,
+    charging: Boolean,
+    inEar: Boolean,
+    modifier: Modifier = Modifier,
+) {
     Card(modifier) {
         Column(
             Modifier
@@ -146,6 +183,7 @@ private fun BatteryCard(label: String, percent: Int?, charging: Boolean, modifie
                 style = MaterialTheme.typography.headlineSmall,
             )
             if (charging) Text("charging", style = MaterialTheme.typography.labelSmall)
+            if (inEar) Text("in ear", style = MaterialTheme.typography.labelSmall)
         }
     }
 }
