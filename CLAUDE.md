@@ -7,7 +7,7 @@ Pixel 10. Sideloaded via adb, single user, no Play Store.
 - Keep replies **short**. The user asks for TL;DR on long messages.
 - Phone UI is Hebrew (RTL). The app forces LTR; widgets reverse cells under RTL so Left stays left.
 - Commit only after a feature is confirmed working on the phone. Stage `app/` (and specific files) only;
-  `photo_*.jpg` screenshots in the root must stay out of git.
+  phone screenshots go in `screenshots/` (gitignored).
 - The user declined a low-battery alert. Don't add one.
 
 ## Build & install
