@@ -98,7 +98,7 @@ fun appleSkin(dark: Boolean): Skin {
         accent = blue,
         accent2 = blue,
         good = green,
-        mid = green, // iOS only turns battery red when low
+        mid = if (dark) Color(0xFFFFD60A) else Color(0xFFFFCC00), // iOS system yellow
         low = if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30),
         charging = green,
         inEar = blue,

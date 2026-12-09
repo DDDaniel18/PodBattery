@@ -123,7 +123,7 @@ private fun WidgetContent(snapshot: StatusStore.Snapshot?, time: String?, rtl: B
                         Text(
                             (percent?.let { "$it%" } ?: "--") + if (charging) "⚡" else "",
                             style = TextStyle(
-                                color = if (look.mono) look.level(percent) else look.text,
+                                color = look.level(percent),
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = font,
