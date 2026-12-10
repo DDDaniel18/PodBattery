@@ -60,7 +60,7 @@ Components:
   reported mode. UI row on the main screen shows ANC/Transparency/Adaptive only.
 - Unit tests: `./gradlew.bat testDebugUnitTest` (JUnit, `app/src/test`).
 - Hidden debug mode (`ui/DebugMode.kt`): tap the app title 7 times to show the Debug panel (packet
-  sniffer, AAP probe) and the "Test popup" button; "Hide debug" in the panel turns it off. Off by default,
+  sniffer, AAP connection status, test chime) and the "Test popup" button; "Hide debug" in the panel turns it off. Off by default,
   saved in prefs. Ask the user to unlock it when debugging on the phone.
 - Appearance: `ui/theme/Skin.kt` – `AppStyle` CYBER (neon, mono, cut corners) or APPLE (iOS colors, follows
   system dark mode; green >50 / yellow 21–50 / red ≤20). Saved in `StylePrefs`; app, popup and widget

@@ -45,7 +45,6 @@ data class UiState(
     /** Clock used to show packet ages in the debug view. */
     val now: Long = 0L,
     /** Result of the AAP connection experiment (debug panel). */
-    val probeResult: String? = null,
 )
 
 class BatteryViewModel(app: Application) : AndroidViewModel(app) {
@@ -102,14 +101,6 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
             ContextCompat.startForegroundService(app, Intent(app, BatteryService::class.java))
         } catch (e: Exception) {
             Log.w("BatteryViewModel", "Could not start BatteryService", e)
-        }
-    }
-
-    fun runProbe() {
-        _state.update { it.copy(probeResult = "Running… (up to 10 s)") }
-        viewModelScope.launch {
-            val result = AapProbe.run(getApplication())
-            _state.update { it.copy(probeResult = result) }
         }
     }
 

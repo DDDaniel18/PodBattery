@@ -1,6 +1,9 @@
 package com.podbattery
 
+import com.podbattery.ui.SettingsRow
+import androidx.activity.compose.BackHandler
 import com.podbattery.ui.TapUnlock
+import com.podbattery.ui.TestSound
 import com.podbattery.ui.DebugMode
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
@@ -68,6 +71,7 @@ import com.podbattery.ui.ActionButton
 import com.podbattery.ui.BatteryViewModel
 import com.podbattery.ui.BodyText
 import com.podbattery.ui.BudRing
+import com.podbattery.ble.AapStatus
 import com.podbattery.ble.ListeningMode
 import com.podbattery.ble.NoiseControl
 import com.podbattery.ui.CaseBar
@@ -157,6 +161,11 @@ private fun App(vm: BatteryViewModel = viewModel()) {
     val debugMode by DebugMode.flow(context).collectAsState()
     val tapUnlock = remember { TapUnlock() }
 
+    if (showDebug && debugMode == true) {
+        SnifferScreen(state, vm::clearCapture) { showDebug = false }
+        return
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -237,9 +246,10 @@ private fun App(vm: BatteryViewModel = viewModel()) {
 
         if (debugMode == true) {
             DebugPanel(
-                state, showDebug, vm::runProbe, vm::clearCapture,
-                onHide = { showDebug = false; DebugMode.set(context, false) },
-            ) { showDebug = it }
+                state,
+                onOpenSniffer = { showDebug = true },
+                onHide = { DebugMode.set(context, false) },
+            )
         }
     }
 }
@@ -416,58 +426,69 @@ private fun PopupPanel(overlayAllowed: Boolean, onAllowOverlay: () -> Unit, show
 }
 
 @Composable
-private fun DebugPanel(
-    state: UiState,
-    expanded: Boolean,
-    onProbe: () -> Unit,
-    onClear: () -> Unit,
-    onHide: () -> Unit,
-    onExpandedChange: (Boolean) -> Unit,
-) {
+private fun DebugPanel(state: UiState, onOpenSniffer: () -> Unit, onHide: () -> Unit) {
     val skin = LocalSkin.current
+    val context = LocalContext.current
+    var soundResult by remember { mutableStateOf<String?>(null) }
+    val aapConnected by NoiseControl.available.collectAsState()
+    val aapText by AapStatus.text.collectAsState()
     Panel(Modifier.fillMaxWidth(), accent = skin.accent2.copy(alpha = 0.6f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                if (skin.isCyber) {
-                    Text("SYS.DEBUG", color = skin.accent2, fontFamily = skin.font, fontSize = 13.sp, letterSpacing = 2.sp)
-                } else {
-                    Text("Debug", color = skin.text, fontSize = 17.sp)
-                }
-                SectionLabel("Captured packets: ${state.capture.size}")
-            }
-            Switch(
-                checked = expanded,
-                onCheckedChange = onExpandedChange,
-                colors = if (skin.isCyber) {
-                    SwitchDefaults.colors(
-                        checkedThumbColor = skin.background,
-                        checkedTrackColor = skin.accent2,
-                        uncheckedThumbColor = skin.dim,
-                        uncheckedTrackColor = skin.background,
-                        uncheckedBorderColor = skin.dim,
-                    )
-                } else {
-                    SwitchDefaults.colors(checkedTrackColor = skin.good, checkedThumbColor = Color.White)
-                },
+        SectionLabel("Debug", color = if (skin.isCyber) skin.accent2 else null)
+        Spacer(Modifier.height(4.dp))
+        SettingsRow(
+            "AAP connection",
+            value = if (aapConnected) "Connected \u2713" else aapText,
+            valueColor = if (aapConnected) skin.good else skin.low,
+            divider = false,
+        )
+        SettingsRow(
+            "Test sound",
+            value = soundResult ?: "Play \u25B6",
+            valueColor = when {
+                soundResult == null -> skin.accent2
+                soundResult!!.startsWith("Sent") -> skin.good
+                else -> skin.low
+            },
+            onClick = { soundResult = TestSound.play(context) },
+        )
+        SettingsRow(
+            "Packet sniffer",
+            value = "${state.capture.size} pkts \u203A",
+            onClick = onOpenSniffer,
+        )
+        SettingsRow("Hide debug mode", labelColor = skin.low, onClick = onHide)
+    }
+}
+
+/** Full-screen packet sniffer (debug mode). */
+@Composable
+private fun SnifferScreen(state: UiState, onClear: () -> Unit, onBack: () -> Unit) {
+    val skin = LocalSkin.current
+    BackHandler(onBack = onBack)
+    Column(
+        Modifier
+            .fillMaxSize()
+            .skinBackground(skin)
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            Modifier.clickable(onClick = onBack).padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("\u2039", color = skin.accent2, fontSize = 28.sp, modifier = Modifier.padding(end = 10.dp))
+            Text(
+                if (skin.isCyber) "PACKET SNIFFER" else "Packet sniffer",
+                color = skin.text,
+                fontFamily = skin.font,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = if (skin.isCyber) 16.sp else 22.sp,
+                letterSpacing = if (skin.isCyber) 2.sp else 0.sp,
             )
         }
-        if (expanded) {
-            Spacer(Modifier.height(12.dp))
-            PacketInspector(state.capture, state.captureStart, onClear)
-            Spacer(Modifier.height(16.dp))
-            ActionButton("Run AAP probe", onProbe, skin.accent2)
-            state.probeResult?.let {
-                Spacer(Modifier.height(8.dp))
-                val color = when {
-                    it.startsWith("SUCCESS") -> skin.good
-                    it.startsWith("Running") -> skin.accent
-                    else -> skin.low
-                }
-                DebugLine("> $it", color)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        ActionButton("Hide debug", onHide, skin.dim)
+        PacketInspector(state.capture, state.captureStart, onClear)
     }
 }
 

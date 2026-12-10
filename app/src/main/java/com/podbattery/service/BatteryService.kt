@@ -16,6 +16,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.podbattery.ble.AapClient
 import com.podbattery.ble.AapProbe
+import com.podbattery.ble.AapStatus
 import com.podbattery.ble.AirPodsScanner
 import com.podbattery.ble.ExactBattery
 import com.podbattery.ble.AirPodsTracker
@@ -132,16 +133,20 @@ class BatteryService : Service() {
         while (currentCoroutineContext().isActive) {
             attempt++
             val device = AapProbe.connectedAirPods(this)
+            if (device == null) AapStatus.set("AirPods not connected")
             if (device != null) {
                 try {
+                    AapStatus.set("Connecting…")
                     AapClient(device).battery().collect {
                         attempt = 0
                         ExactBattery.update(it)
                         onStatusChanged()
                     }
                     Log.d(TAG, "AAP channel closed")
+                    AapStatus.set("Closed, reconnecting")
                 } catch (e: Exception) {
                     Log.w(TAG, "AAP attempt $attempt failed: ${e.message}")
+                    AapStatus.set("Failed (try $attempt): ${e.message}")
                 }
             }
             delay(if (attempt < 5) AAP_RETRY_MS else AAP_SLOW_RETRY_MS)
@@ -166,6 +171,7 @@ class BatteryService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        AapStatus.set("Service not running")
         ExactBattery.clear()
         if (bluetoothWatcherRegistered) unregisterReceiver(bluetoothWatcher)
         // The widget switches from "LIVE" to "UPDATED <time>".

@@ -1,5 +1,7 @@
 package com.podbattery.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -451,6 +453,58 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
                     letterSpacing = if (skin.isCyber) 2.sp else 0.sp,
                 )
             }
+        }
+    }
+}
+
+/**
+ * One row of a settings-style list: name on the left, value or action on the right. Rows share the
+ * same height; [onClick] makes the whole row tappable. [divider] draws a thin line above it.
+ */
+@Composable
+fun SettingsRow(
+    label: String,
+    value: String? = null,
+    valueColor: Color? = null,
+    labelColor: Color? = null,
+    divider: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    val skin = LocalSkin.current
+    if (divider) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(if (skin.isCyber) skin.accent2.copy(alpha = 0.25f) else skin.dim.copy(alpha = 0.25f))
+        )
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            if (skin.isCyber) label.uppercase() else label,
+            color = labelColor ?: skin.text,
+            fontFamily = skin.font,
+            fontSize = if (skin.isCyber) 13.sp else 16.sp,
+            letterSpacing = if (skin.isCyber) 1.5.sp else 0.sp,
+            modifier = Modifier.weight(1f),
+        )
+        if (value != null) {
+            Text(
+                value,
+                color = valueColor ?: skin.dim,
+                fontFamily = skin.font,
+                fontSize = if (skin.isCyber) 12.sp else 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.padding(start = 12.dp).weight(1f, fill = false),
+            )
         }
     }
 }
