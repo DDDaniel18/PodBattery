@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,7 +112,9 @@ object PopupOverlay {
             setViewTreeLifecycleOwner(newOwner)
             setViewTreeSavedStateRegistryOwner(newOwner)
             setContent {
+                // Phone is RTL (Hebrew): force LTR so Left stays on the left, like MainActivity.
                 AppTheme(StylePrefs.get(context)) {
+                  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     val current by status.collectAsState()
                     val shown by visible.collectAsState()
                     current?.let { s ->
@@ -126,6 +131,7 @@ object PopupOverlay {
                             },
                         )
                     }
+                  }
                 }
             }
         }
