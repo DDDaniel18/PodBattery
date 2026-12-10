@@ -17,7 +17,7 @@ Pixel 10. Sideloaded via adb, single user, no Play Store.
 export JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot"
 ./gradlew.bat assembleDebug --console=plain -q
 ADB="$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe"
-$ADB -s 10.0.0.18:44875 install -r app/build/outputs/apk/debug/app-debug.apk
+$ADB -s 10.0.0.18:<port> install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 - Pinned: AGP 8.7.3, Gradle 8.11.1, Kotlin 2.1.0, Compose BOM 2024.12.01, Glance 1.1.1, JDK 21
   (Gradle 8.11 can't run on Android Studio's bundled JDK 25). min SDK 31, target 35.
@@ -46,8 +46,9 @@ Two data sources, merged:
 
 Components:
 - `service/BatteryService` – foreground service started on AirPods ACL connect
-  (`AirPodsConnectionReceiver`); BLE scan + AAP loop; drives the notification and widget; stops on
-  disconnect/BT off.
+  (`AirPodsConnectionReceiver`), and also by `BatteryViewModel.start()` when the app opens while the
+  AirPods are already connected (e.g. after a reinstall killed it). BLE scan + AAP loop; drives the
+  notification and widget; stops on disconnect/BT off. Publishes the AAP state to `ble/AapStatus`.
 - `popup/` – iPhone-style overlay card (`PopupOverlay`, SYSTEM_ALERT_WINDOW). Triggered mainly by the
   AirPods connecting (`PopupTrigger.onConnected`), plus a PendingIntent background scan
   (`BackgroundScan`/`CaseOpenReceiver`) using lid counter changes. 10 s cooldown.
@@ -61,9 +62,15 @@ Components:
   The AirPods echo every change with the same packet; a tap not confirmed within 2 s falls back to the
   reported mode. UI row on the main screen shows ANC/Transparency/Adaptive only.
 - Unit tests: `./gradlew.bat testDebugUnitTest` (JUnit, `app/src/test`).
-- Hidden debug mode (`ui/DebugMode.kt`): tap the app title 7 times to show the Debug panel (packet
-  sniffer, AAP connection status, test chime) and the "Test popup" button; "Hide debug" in the panel turns it off. Off by default,
-  saved in prefs. Ask the user to unlock it when debugging on the phone.
+- Hidden debug mode (`ui/DebugMode.kt`): tap the app title 7 times. Off by default, saved in prefs.
+  Ask the user to unlock it when debugging on the phone. Shows:
+  - Debug panel as settings-style rows (`SettingsRow` in `Components.kt`): AAP connection status,
+    Test sound (`ui/TestSound.kt`, synthesized two-note chime on the media stream), Packet sniffer
+    (opens full screen, `SnifferScreen`), Hide debug mode.
+  - The "Case-open popup" panel with its "Test popup" button. In normal mode that panel is shown only
+    while the overlay permission is missing.
+- `ble/AapProbe.kt` now holds only helpers (`connectedAirPods`, `createSocket`); the old one-off probe
+  button was removed because it opened a second AAP connection next to the service's.
 - Appearance: `ui/theme/Skin.kt` – `AppStyle` CYBER (neon, mono, cut corners) or APPLE (iOS colors, follows
   system dark mode; green >50 / yellow 21–50 / red ≤20). Saved in `StylePrefs`; app, popup and widget
   follow it. Components read `LocalSkin`.
