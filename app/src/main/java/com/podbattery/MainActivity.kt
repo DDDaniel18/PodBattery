@@ -1,5 +1,10 @@
 package com.podbattery
 
+import com.podbattery.ui.TapUnlock
+import com.podbattery.ui.DebugMode
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import android.widget.Toast
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
@@ -149,6 +154,8 @@ private fun App(vm: BatteryViewModel = viewModel()) {
 
     val state by vm.state.collectAsStateWithLifecycle()
     var showDebug by rememberSaveable { mutableStateOf(false) }
+    val debugMode by DebugMode.flow(context).collectAsState()
+    val tapUnlock = remember { TapUnlock() }
 
     Column(
         Modifier
@@ -159,7 +166,13 @@ private fun App(vm: BatteryViewModel = viewModel()) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Header(state, hasPermission)
+        Header(state, hasPermission) {
+            // Hidden debug tools: tap the title 7 times.
+            if (debugMode != true && tapUnlock.tap(System.currentTimeMillis())) {
+                DebugMode.set(context, true)
+                Toast.makeText(context, "Debug mode on", Toast.LENGTH_SHORT).show()
+            }
+        }
 
         when {
             !hasPermission -> Notice(
@@ -208,7 +221,8 @@ private fun App(vm: BatteryViewModel = viewModel()) {
 
         AppearancePanel()
 
-        if (hasPermission) {
+        // Normal mode: the panel is only needed to grant the overlay permission.
+        if (hasPermission && (!overlayAllowed || debugMode == true)) {
             PopupPanel(
                 overlayAllowed = overlayAllowed,
                 onAllowOverlay = {
@@ -216,19 +230,30 @@ private fun App(vm: BatteryViewModel = viewModel()) {
                         Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                     )
                 },
+                showTest = debugMode == true,
                 onTest = state.status?.let { s -> { PopupOverlay.show(context, s) } },
             )
         }
 
-        DebugPanel(state, showDebug, vm::runProbe, vm::clearCapture) { showDebug = it }
+        if (debugMode == true) {
+            DebugPanel(
+                state, showDebug, vm::runProbe, vm::clearCapture,
+                onHide = { showDebug = false; DebugMode.set(context, false) },
+            ) { showDebug = it }
+        }
     }
 }
 
 @Composable
-private fun Header(state: UiState, hasPermission: Boolean) {
+private fun Header(state: UiState, hasPermission: Boolean, onTitleTap: () -> Unit) {
     val skin = LocalSkin.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier
+                .weight(1f)
+                // No ripple: the unlock stays hidden.
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTitleTap)
+        ) {
             if (skin.isCyber) {
                 Text(
                     "PODBATTERY",
@@ -367,18 +392,20 @@ private fun AppearancePanel() {
 }
 
 @Composable
-private fun PopupPanel(overlayAllowed: Boolean, onAllowOverlay: () -> Unit, onTest: (() -> Unit)?) {
+private fun PopupPanel(overlayAllowed: Boolean, onAllowOverlay: () -> Unit, showTest: Boolean, onTest: (() -> Unit)?) {
     val skin = LocalSkin.current
     Panel(Modifier.fillMaxWidth()) {
         SectionLabel("Case-open popup")
         Spacer(Modifier.height(8.dp))
         if (overlayAllowed) {
             BodyText("Card slides up over any app when you open the case.")
-            Spacer(Modifier.height(12.dp))
-            if (onTest != null) {
-                ActionButton("Test popup", onTest)
-            } else {
-                BodyText("Open the case to enable the test button.", color = skin.dim, size = 12)
+            if (showTest) {
+                Spacer(Modifier.height(12.dp))
+                if (onTest != null) {
+                    ActionButton("Test popup", onTest)
+                } else {
+                    BodyText("Open the case to enable the test button.", color = skin.dim, size = 12)
+                }
             }
         } else {
             BodyText("Using a drop-down notification. For the iPhone-style card, allow \"Display over other apps\".")
@@ -394,6 +421,7 @@ private fun DebugPanel(
     expanded: Boolean,
     onProbe: () -> Unit,
     onClear: () -> Unit,
+    onHide: () -> Unit,
     onExpandedChange: (Boolean) -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -438,6 +466,8 @@ private fun DebugPanel(
                 DebugLine("> $it", color)
             }
         }
+        Spacer(Modifier.height(12.dp))
+        ActionButton("Hide debug", onHide, skin.dim)
     }
 }
 
