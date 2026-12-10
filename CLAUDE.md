@@ -53,10 +53,17 @@ Components:
   the widget (`widget/BatteryWidget`).
 - `ui/` – `MainActivity` screen, `BatteryViewModel`, skin-aware `Components.kt`,
   `PacketInspector.kt` (Wireshark-style debug capture using `ble/Dissector.kt`; 5 min TTL, 300 cap).
+- Noise control: `ble/ListeningMode.kt` (command `04 00 04 00 09 00 0D [mode] 00 00 00`; 1 Off,
+  2 ANC, 3 Transparency, 4 Adaptive, confirmed on the phone) and `ble/NoiseControl.kt` (current mode +
+  `request`). Uses the same AAP connection as battery (`AapClient` attaches a `Session` while connected).
+  The AirPods echo every change with the same packet; a tap not confirmed within 2 s falls back to the
+  reported mode. UI row on the main screen shows ANC/Transparency/Adaptive only.
+- Unit tests: `./gradlew.bat testDebugUnitTest` (JUnit, `app/src/test`).
 - Appearance: `ui/theme/Skin.kt` – `AppStyle` CYBER (neon, mono, cut corners) or APPLE (iOS colors, follows
   system dark mode; green >50 / yellow 21–50 / red ≤20). Saved in `StylePrefs`; app, popup and widget
   follow it. Components read `LocalSkin`.
 
 ## Ideas not done yet
-- Noise control (ANC/transparency/adaptive) switch over AAP (notification `04 00 04 00 09 00 0D [mode]`).
+- Noise control "Off": Pro 3 refuse mode 1 unless "Allow Off" is enabled (an iPhone setting stored on the
+  AirPods). LibrePods seems to toggle it over AAP — find the command, add the setting, bring Off back.
 - Confirm left/right mapping of the broadcast against AAP values.

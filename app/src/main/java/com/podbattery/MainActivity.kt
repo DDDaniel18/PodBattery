@@ -63,6 +63,8 @@ import com.podbattery.ui.ActionButton
 import com.podbattery.ui.BatteryViewModel
 import com.podbattery.ui.BodyText
 import com.podbattery.ui.BudRing
+import com.podbattery.ble.ListeningMode
+import com.podbattery.ble.NoiseControl
 import com.podbattery.ui.CaseBar
 import com.podbattery.ui.PacketInspector
 import com.podbattery.ui.Panel
@@ -76,6 +78,9 @@ import com.podbattery.ui.theme.AppStyle
 import com.podbattery.ui.theme.AppTheme
 import com.podbattery.ui.theme.LocalSkin
 import com.podbattery.ui.theme.StylePrefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.podbattery.ui.Searching as SearchingAnimation
 
@@ -189,6 +194,8 @@ private fun App(vm: BatteryViewModel = viewModel()) {
             else -> Dashboard(state.status!!)
         }
 
+        if (state.status != null) NoiseControlPanel()
+
         if (hasPermission && !notificationsReady) {
             Notice(
                 accent = skin.accent2,
@@ -299,6 +306,44 @@ private fun Notice(accent: Color, title: String, message: String, action: String
         BodyText(message)
         Spacer(Modifier.height(12.dp))
         ActionButton(action, onAction, accent)
+    }
+}
+
+private const val SETTLE_MS = 2_000L
+
+@Composable
+private fun NoiseControlPanel() {
+    val skin = LocalSkin.current
+    val scope = rememberCoroutineScope()
+    val mode by NoiseControl.mode.collectAsState()
+    val available by NoiseControl.available.collectAsState()
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    Panel(Modifier.fillMaxWidth()) {
+        SectionLabel("Noise control")
+        Spacer(Modifier.height(10.dp))
+        Segmented(
+            // No Off: AirPods Pro 3 refuse it unless "Allow Off" is enabled (see CLAUDE.md ideas).
+            options = ListeningMode.entries.filter { it != ListeningMode.OFF }
+                .map { it to if (skin.isCyber) it.shortLabel else it.label },
+            selected = mode,
+            // Socket write: keep it off the main thread.
+            onSelect = { m ->
+                if (m != null) {
+                    settleJob?.cancel()
+                    settleJob = scope.launch(Dispatchers.IO) {
+                        if (NoiseControl.request(m)) {
+                            delay(SETTLE_MS) // AirPods normally confirm within a moment
+                            NoiseControl.settle()
+                        }
+                    }
+                }
+            },
+            enabled = available,
+        )
+        if (!available) {
+            Spacer(Modifier.height(8.dp))
+            BodyText("Connect your AirPods to change the mode.", color = skin.dim, size = 12)
+        }
     }
 }
 

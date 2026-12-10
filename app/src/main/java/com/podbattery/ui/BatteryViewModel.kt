@@ -1,5 +1,6 @@
 package com.podbattery.ui
 
+import com.podbattery.service.BatteryService
 import android.app.Application
 import android.bluetooth.BluetoothAdapter
 import android.content.BroadcastReceiver
@@ -86,6 +87,22 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
     fun start() {
         wanted = true
         startScanIfReady()
+        ensureService()
+    }
+
+    /**
+     * The service (AAP connection: exact battery, noise control) normally starts when the AirPods
+     * connect. If it isn't running though they are connected (app updated, process killed), start it
+     * now; the app is in the foreground, so that's allowed. A running service ignores the extra start.
+     */
+    private fun ensureService() {
+        val app = getApplication<Application>()
+        if (AapProbe.connectedAirPods(app) == null) return
+        try {
+            ContextCompat.startForegroundService(app, Intent(app, BatteryService::class.java))
+        } catch (e: Exception) {
+            Log.w("BatteryViewModel", "Could not start BatteryService", e)
+        }
     }
 
     fun runProbe() {

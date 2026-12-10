@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -409,9 +410,9 @@ fun SearchingText(text: String) {
     BodyText(text.uppercase() + if (phase < 0.5f) "_" else " ", color = skin.accent)
 }
 
-/** Two-option picker (segmented control). */
+/** Option picker (segmented control). When not [enabled] it is dimmed and ignores taps. */
 @Composable
-fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, enabled: Boolean = true) {
     val skin = LocalSkin.current
     val outer = if (skin.isCyber) CutCornerShape(8.dp) else RoundedCornerShape(10.dp)
     val inner = if (skin.isCyber) CutCornerShape(6.dp) else RoundedCornerShape(8.dp)
@@ -421,6 +422,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
             .clip(outer)
             .background(if (skin.isCyber) skin.background else skin.dim.copy(alpha = 0.15f))
             .then(if (skin.isCyber) Modifier.border(1.dp, skin.accent.copy(alpha = 0.5f), outer) else Modifier)
+            .alpha(if (enabled) 1f else 0.4f)
             .padding(3.dp),
     ) {
         options.forEach { (value, label) ->
@@ -436,7 +438,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
                             else -> skin.panel
                         }
                     )
-                    .clickable { onSelect(value) }
+                    .clickable(enabled = enabled) { onSelect(value) }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {

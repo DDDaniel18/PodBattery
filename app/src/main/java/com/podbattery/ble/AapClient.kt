@@ -22,8 +22,8 @@ data class AapBattery(
 
 /**
  * Talks Apple's AirPods protocol (AAP) over classic L2CAP PSM 0x1001, the channel Apple devices
- * use. Reverse-engineered by the open-source community (e.g. LibrePods). We only subscribe to
- * notifications and read battery; nothing is changed on the AirPods.
+ * use. Reverse-engineered by the open-source community (e.g. LibrePods). Reads battery and listening
+ * mode; the only thing it changes is the listening mode, through [NoiseControl].
  *
  * Needs the hidden-API developer setting (see AapProbe); without it, socket creation fails.
  */
@@ -32,6 +32,11 @@ class AapClient(private val device: BluetoothDevice) {
     fun battery(): Flow<AapBattery> = callbackFlow {
         val socket = AapProbe.createSocket(device)
         val connected = AtomicBoolean(false)
+        // Noise-control session of this connection; guarded by sessionLock so a closing connection
+        // never attaches or reports after it detached.
+        val sessionLock = Any()
+        var closed = false
+        var session: NoiseControl.Session? = null
         // connect() can hang (e.g. AirPods still busy right after connecting): closing aborts it.
         val watchdog = launch {
             delay(CONNECT_TIMEOUT_MS)
@@ -45,7 +50,11 @@ class AapClient(private val device: BluetoothDevice) {
                 socket.connect()
                 connected.set(true)
                 watchdog.cancel()
-                val out = socket.outputStream
+                val rawOut = socket.outputStream
+                // The reader thread and NoiseControl (UI) both write: one packet at a time.
+                val out = object {
+                    fun write(b: ByteArray) = synchronized(rawOut) { rawOut.write(b) }
+                }
                 out.write(HANDSHAKE)
                 Log.d(TAG, "Connected, handshake sent")
 
@@ -74,6 +83,13 @@ class AapClient(private val device: BluetoothDevice) {
                         out.write(SET_FEATURES)
                         out.write(REQUEST_NOTIFICATIONS)
                         Log.d(TAG, "Handshake answered, subscribed to notifications")
+                        synchronized(sessionLock) {
+                            if (!closed) session = NoiseControl.attach { out.write(it) }
+                        }
+                    }
+                    ListeningMode.parse(packet)?.let { mode ->
+                        Log.d(TAG, "Listening mode $mode")
+                        synchronized(sessionLock) { session?.let { NoiseControl.onReported(it, mode) } }
                     }
                     parseBattery(packet)?.let {
                         gotBattery = true
@@ -88,6 +104,11 @@ class AapClient(private val device: BluetoothDevice) {
             }
         }
         awaitClose {
+            synchronized(sessionLock) {
+                closed = true
+                session?.let(NoiseControl::detach)
+                session = null
+            }
             runCatching { socket.close() } // unblocks the reader
             reader.interrupt()
         }
