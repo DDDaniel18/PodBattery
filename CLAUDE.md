@@ -6,6 +6,8 @@ Pixel 10. Sideloaded via adb, single user, no Play Store.
 ## Working with the user
 - Keep replies **short**. The user asks for TL;DR on long messages.
 - Phone UI is Hebrew (RTL). The app forces LTR; widgets reverse cells under RTL so Left stays left.
+- GitHub: private repo https://github.com/DDDaniel18/PodBattery (remote `origin`, default branch `master`).
+  `gh` is at `C:/Program Files/GitHub CLI/gh.exe`. New features go on `feature/*`, merged after phone check.
 - Commit only after a feature is confirmed working on the phone. Stage `app/` (and specific files) only;
   phone screenshots go in `screenshots/` (gitignored).
 - The user declined a low-battery alert. Don't add one.
