@@ -32,6 +32,10 @@ class AapClient(
     private val device: BluetoothDevice,
     /** In-ear changes; called on the reader thread. */
     private val onEar: (List<BudPlace>) -> Unit = {},
+    /** Stem presses redirected to the app (see [PressControl]); called on the reader thread. */
+    private val onPress: (PressType) -> Unit = {},
+    /** Commands can be sent (through [NoiseControl.send]); called on the reader thread. */
+    private val onReady: () -> Unit = {},
     /** Head-tracking samples (only while [HeadTracking.START] is on); called on the reader thread. */
     private val onHead: (HeadSample) -> Unit = {},
 ) {
@@ -98,10 +102,16 @@ class AapClient(
                         subscribed = true
                         out.write(SET_FEATURES)
                         out.write(REQUEST_NOTIFICATIONS)
+                        out.write(HOST_CAPABILITIES)
                         Log.d(TAG, "Handshake answered, subscribed to notifications")
                         synchronized(sessionLock) {
                             if (!closed) session = NoiseControl.attach { out.write(it) }
                         }
+                        onReady()
+                    }
+                    PressControl.parse(packet)?.let { press ->
+                        Log.d(TAG, "Stem press $press")
+                        onPress(press)
                     }
                     ListeningMode.parse(packet)?.let { mode ->
                         Log.d(TAG, "Listening mode $mode")
@@ -144,6 +154,8 @@ class AapClient(
         private val HANDSHAKE = bytes(0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
         private val SET_FEATURES = bytes(0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xD7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
         private val REQUEST_NOTIFICATIONS = bytes(0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF)
+        /** "Host capabilities": tells the AirPods which features this phone supports. */
+        private val HOST_CAPABILITIES = bytes(0x04, 0x00, 0x04, 0x00, 0x29, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
 
         private const val COMPONENT_RIGHT = 0x02
         private const val COMPONENT_LEFT = 0x04

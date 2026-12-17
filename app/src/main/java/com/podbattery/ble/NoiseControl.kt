@@ -46,6 +46,9 @@ object NoiseControl {
         }
     }
 
+    /** The mode the AirPods last reported (not an unconfirmed tap). */
+    fun reportedMode(): ListeningMode? = synchronized(lock) { reported }
+
     /** Send any AAP packet over the open connection. Returns false if nothing was sent. */
     fun send(packet: ByteArray): Boolean {
         val session = synchronized(lock) { current } ?: return false
