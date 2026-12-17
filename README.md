@@ -3,14 +3,14 @@
 # 🎧 PodBattery
 
 **iPhone-level AirPods experience on Android.**
-Exact battery, case-open popup and noise control for AirPods Pro 3, built for the Pixel 10.
+Exact battery, case-open popup and noise control for every AirPods model, on any Android 12+ phone.
 
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-UI-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-12%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![No root](https://img.shields.io/badge/root-not%20required-00C7B7?style=for-the-badge)
 
-[Features](#-features) · [How it works](#-how-it-works) · [Build](#-build--install) · [Debug mode](#-debug-mode) · [Roadmap](#-roadmap)
+[Features](#-features) · [Supported AirPods](#-supported-airpods) · [How it works](#-how-it-works) · [Build](#-build--install) · [Debug mode](#-debug-mode) · [Roadmap](#-roadmap)
 
 </div>
 
@@ -22,12 +22,26 @@ Exact battery, case-open popup and noise control for AirPods Pro 3, built for th
 |---|---|---|
 | 🔋 | **Exact battery** | Left, right and case to **1%**, read straight from the AirPods (not the 10% steps of the broadcast). |
 | 💬 | **Case-open popup** | iPhone-style card slides up over any app when you open the case. |
-| 🎚️ | **Noise control** | Switch **ANC · Transparency · Adaptive** from the app. Follows the stem too. |
+| 🎚️ | **Noise control** | Switch **ANC · Transparency · Adaptive** from the app on models that have it. Follows the stem too. |
 | 🔔 | **Live notification** | Battery in the shade while the AirPods are connected. |
 | 🧩 | **Home-screen widget** | Glance widget that shows *LIVE* or the last update time. |
 | 🎨 | **Two looks** | **Cyber** (neon, mono, cut corners) or **Apple** (iOS colors, follows dark mode). App, popup and widget follow it. |
 | 🌐 | **RTL-safe** | Hebrew/Arabic phones keep *Left* on the left. |
 | 🛠️ | **Hidden debug mode** | Wireshark-style packet sniffer, AAP status, test chime. |
+
+## 🎧 Supported AirPods
+
+| Model | Battery | Noise control | Tested |
+|---|:---:|:---:|:---:|
+| AirPods (1st, 2nd, 3rd gen) | ✅ | — | |
+| AirPods 4 | ✅ | — | |
+| AirPods 4 (ANC) | ✅ | ✅ | ✔️ |
+| AirPods Pro | ✅ | ✅ | |
+| AirPods Pro 2 (Lightning / USB-C) | ✅ | ✅ | |
+| AirPods Pro 3 | ✅ | ✅ | ✔️ |
+| AirPods Max (Lightning / USB-C) | ✅ | ✅ | |
+
+The model is read from the BLE broadcast, or from the AAP model number when the broadcast is encrypted (AirPods 4). Untested models use IDs from the community (CAPod, LibrePods) — reports welcome.
 
 ## 🧠 How it works
 
@@ -35,7 +49,7 @@ Two data sources, merged into one status:
 
 ```mermaid
 flowchart LR
-    A[AirPods Pro 3] -- "BLE broadcast<br/>Apple 0x004C, type 0x07" --> B[ProximityParser]
+    A[AirPods] -- "BLE broadcast<br/>Apple 0x004C, type 0x07" --> B[ProximityParser]
     A <-- "AAP over L2CAP PSM 0x1001<br/>battery · listening mode" --> C[AapClient]
     B --> D[ExactBattery.merge]
     C --> D
@@ -64,7 +78,9 @@ flowchart LR
 
 ## 🚀 Build & install
 
-**Requirements:** JDK 21, Android SDK, a phone with Wireless debugging on.
+**Quick install:** grab the APK from [Releases](../../releases) (built automatically for each release).
+
+**Build it yourself:** JDK 21, Android SDK, an Android 12+ phone with Wireless debugging on.
 
 ```bash
 export JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-21.x"
@@ -114,7 +130,9 @@ app/src/main/java/com/podbattery/
 - [x] Cyber / Apple appearance
 - [x] Noise control (ANC · Transparency · Adaptive)
 - [x] Hidden debug mode
+- [x] Model detection for all AirPods (broadcast + AAP model number)
 - [ ] Noise control **Off** (needs "Allow Off" enabled on the AirPods)
+- [ ] Confirm untested models on real devices
 - [ ] Verify left/right mapping of the broadcast against AAP
 
 ## 🙏 Credits
