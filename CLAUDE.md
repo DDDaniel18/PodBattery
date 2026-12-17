@@ -5,7 +5,8 @@ Pixel 10. Sideloaded via adb, single user, no Play Store.
 
 ## Working with the user
 - Keep replies **short**. The user asks for TL;DR on long messages.
-- Phone UI is Hebrew (RTL). The app forces LTR; widgets reverse cells under RTL so Left stays left.
+- Phone UI is Hebrew (RTL). The app follows its own language setting (see "Languages"); widgets reverse
+  cells under RTL so Left stays left.
 - GitHub: private repo https://github.com/DDDaniel18/PodBattery (remote `origin`, default branch `master`).
   `gh` is at `C:/Program Files/GitHub CLI/gh.exe`. New features go on `feature/*`, merged after phone check.
 - Commit only after a feature is confirmed working on the phone. Stage `app/` (and specific files) only;
@@ -74,6 +75,18 @@ Components:
 - Appearance: `ui/theme/Skin.kt` – `AppStyle` CYBER (neon, mono, cut corners) or APPLE (iOS colors, follows
   system dark mode; green >50 / yellow 21–50 / red ≤20). Saved in `StylePrefs`; app, popup and widget
   follow it. Components read `LocalSkin`.
+
+## Languages (required for every user-facing text)
+The app is English + Hebrew, chosen under Appearance → Language (`LanguagePrefs`, default = phone language).
+- **Never hard-code user-facing text.** Add a field to `data class Strings` in `ui/i18n/Strings.kt` and
+  fill it in **both** `English` and `Hebrew` (the build fails if one is missing). Texts with values are
+  lambdas, e.g. `updatedAt: (time: String) -> String`.
+- Compose: `val t = LocalStrings.current`, then `t.someText`. Outside Compose (notification, widget,
+  service): `Strings.of(context)`. A new Compose root (like `PopupOverlay`) must provide `LocalStrings`.
+- Hebrew is RTL: the app sets `LocalLayoutDirection` from the language. Anything with physical sides (the
+  earbuds row, popup rings) must be wrapped in `LayoutDirection.Ltr` so Left stays left.
+- Hebrew wording: short, neutral (no gender), iOS-like (e.g. "יש לפתוח...", "מתן הרשאות").
+- Debug-mode tools (debug panel, packet sniffer, AAP status) stay English and don't need translations.
 
 ## Ideas not done yet
 - Noise control "Off": Pro 3 refuse mode 1 unless "Allow Off" is enabled (an iPhone setting stored on the

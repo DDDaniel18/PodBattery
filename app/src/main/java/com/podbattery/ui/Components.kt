@@ -1,5 +1,6 @@
 package com.podbattery.ui
 
+import com.podbattery.ui.i18n.LocalStrings
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.LinearEasing
@@ -29,6 +30,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -258,11 +261,12 @@ fun BudRing(
             Text(label, color = skin.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.height(4.dp))
+        val t = LocalStrings.current
         when {
-            charging -> Tag("⚡ Charging", skin.charging)
-            inEar -> Tag("◉ In ear", skin.inEar)
-            percent == null -> Tag("No signal", skin.dim)
-            skin.isCyber -> Tag("Standby", skin.dim)
+            charging -> Tag("⚡ ${t.charging}", skin.charging)
+            inEar -> Tag("◉ ${t.inEar}", skin.inEar)
+            percent == null -> Tag(t.noSignal, skin.dim)
+            skin.isCyber -> Tag(t.standby, skin.dim)
         }
     }
 }
@@ -293,23 +297,24 @@ fun CaseBar(percent: Int?, charging: Boolean, lid: LidState, modifier: Modifier 
     val skin = LocalSkin.current
     val color = skin.levelColor(percent)
     val fill by animateFloatAsState((percent ?: 0) / 100f, tween(900), label = "caseFill")
+    val t = LocalStrings.current
 
     Panel(modifier.fillMaxWidth(), accent = color) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (skin.isCyber) {
-                Text("CASE", color = skin.text, fontFamily = skin.font, fontSize = 14.sp, letterSpacing = 4.sp)
+                Text(t.case.uppercase(), color = skin.text, fontFamily = skin.font, fontSize = 14.sp, letterSpacing = 4.sp)
             } else {
-                Text("Case", color = skin.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(t.case, color = skin.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.weight(1f))
             when (lid) {
-                LidState.OPEN -> Tag("Lid open", skin.accent)
-                LidState.CLOSED -> Tag("Lid closed", skin.dim)
+                LidState.OPEN -> Tag(t.lidOpen, skin.accent)
+                LidState.CLOSED -> Tag(t.lidClosed, skin.dim)
                 LidState.UNKNOWN -> {}
             }
             if (charging) {
                 Spacer(Modifier.width(6.dp))
-                Tag("⚡ Charging", skin.charging)
+                Tag("⚡ ${t.charging}", skin.charging)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -460,6 +465,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
 /**
  * One row of a settings-style list: name on the left, value or action on the right. Rows share the
  * same height; [onClick] makes the whole row tappable. [divider] draws a thin line above it.
+ * [checked] shows a switch on the right instead of [value].
  */
 @Composable
 fun SettingsRow(
@@ -468,6 +474,7 @@ fun SettingsRow(
     valueColor: Color? = null,
     labelColor: Color? = null,
     divider: Boolean = true,
+    checked: Boolean? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val skin = LocalSkin.current
@@ -483,7 +490,7 @@ fun SettingsRow(
         Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 14.dp),
+            .padding(vertical = if (checked != null) 4.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -504,6 +511,21 @@ fun SettingsRow(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End,
                 modifier = Modifier.padding(start = 12.dp).weight(1f, fill = false),
+            )
+        }
+        if (checked != null) {
+            Switch(
+                checked = checked,
+                onCheckedChange = onClick?.let { { _: Boolean -> it() } },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = if (skin.isCyber) skin.background else Color.White,
+                    checkedTrackColor = if (skin.isCyber) skin.accent else skin.good,
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = if (skin.isCyber) skin.dim else Color.White,
+                    uncheckedTrackColor = skin.dim.copy(alpha = 0.3f),
+                    uncheckedBorderColor = Color.Transparent,
+                ),
+                modifier = Modifier.padding(start = 12.dp),
             )
         }
     }

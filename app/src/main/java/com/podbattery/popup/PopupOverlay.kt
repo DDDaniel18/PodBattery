@@ -1,5 +1,7 @@
 package com.podbattery.popup
 
+import com.podbattery.ui.i18n.LocalStrings
+import com.podbattery.ui.i18n.Strings
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
@@ -114,7 +116,10 @@ object PopupOverlay {
             setContent {
                 // Phone is RTL (Hebrew): force LTR so Left stays on the left, like MainActivity.
                 AppTheme(StylePrefs.get(context)) {
-                  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                  CompositionLocalProvider(
+                    LocalLayoutDirection provides LayoutDirection.Ltr,
+                    LocalStrings provides Strings.of(context),
+                  ) {
                     val current by status.collectAsState()
                     val shown by visible.collectAsState()
                     current?.let { s ->
@@ -218,10 +223,11 @@ private fun PopupCard(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
+                val t = LocalStrings.current
                 Row(Modifier.fillMaxWidth()) {
-                    BudRing("Left", status.left, status.leftCharging, status.leftInEar, Modifier.weight(1f), ringSize = 96.dp)
-                    BudRing("Case", status.case, status.caseCharging, inEar = false, Modifier.weight(1f), ringSize = 96.dp)
-                    BudRing("Right", status.right, status.rightCharging, status.rightInEar, Modifier.weight(1f), ringSize = 96.dp)
+                    BudRing(t.left, status.left, status.leftCharging, status.leftInEar, Modifier.weight(1f), ringSize = 96.dp)
+                    BudRing(t.case, status.case, status.caseCharging, inEar = false, Modifier.weight(1f), ringSize = 96.dp)
+                    BudRing(t.right, status.right, status.rightCharging, status.rightInEar, Modifier.weight(1f), ringSize = 96.dp)
                 }
             }
         }

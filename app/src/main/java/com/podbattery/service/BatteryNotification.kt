@@ -1,5 +1,7 @@
 package com.podbattery.service
 
+import com.podbattery.ui.i18n.English
+import com.podbattery.ui.i18n.Strings
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,12 +21,13 @@ object BatteryNotification {
     private const val POPUP_TIMEOUT_MS = 15_000L
 
     fun ensureChannels(context: Context) {
-        val connected = NotificationChannel(CHANNEL_ID, "AirPods battery", NotificationManager.IMPORTANCE_LOW)
-            .apply { description = "Battery of your AirPods while they are connected" }
+        val t = Strings.of(context)
+        val connected = NotificationChannel(CHANNEL_ID, t.batteryChannel, NotificationManager.IMPORTANCE_LOW)
+            .apply { description = t.batteryChannelInfo }
         // High importance = drops down as a popup; no sound or vibration.
-        val popup = NotificationChannel(POPUP_CHANNEL_ID, "Case opened", NotificationManager.IMPORTANCE_HIGH)
+        val popup = NotificationChannel(POPUP_CHANNEL_ID, t.caseOpenedChannel, NotificationManager.IMPORTANCE_HIGH)
             .apply {
-                description = "Short popup with the battery when you open the AirPods case"
+                description = t.caseOpenedChannelInfo
                 setSound(null, null)
                 enableVibration(false)
             }
@@ -37,7 +40,7 @@ object BatteryNotification {
         NotificationCompat.Builder(context, POPUP_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_pods)
             .setContentTitle(status.modelName)
-            .setContentText(summary(status))
+            .setContentText(summary(status, Strings.of(context)))
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .setTimeoutAfter(POPUP_TIMEOUT_MS)
@@ -52,10 +55,11 @@ object BatteryNotification {
     )
 
     fun build(context: Context, status: AirPodsStatus?): Notification {
+        val t = Strings.of(context)
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_pods)
-            .setContentTitle(status?.modelName ?: "AirPods connected")
-            .setContentText(status?.let(::summary) ?: "Reading battery…")
+            .setContentTitle(status?.modelName ?: t.airPodsConnected)
+            .setContentText(status?.let { summary(it, t) } ?: t.readingBattery)
             .setContentIntent(openApp(context))
             .setOngoing(true)
             .setSilent(true)
@@ -66,10 +70,10 @@ object BatteryNotification {
     }
 
     /** "Left 100% · Case 10% ⚡ · Right 90%". */
-    fun summary(s: AirPodsStatus): String = listOf(
-        Triple("Left", s.left, s.leftCharging),
-        Triple("Case", s.case, s.caseCharging),
-        Triple("Right", s.right, s.rightCharging),
+    fun summary(s: AirPodsStatus, t: Strings = English): String = listOf(
+        Triple(t.left, s.left, s.leftCharging),
+        Triple(t.case, s.case, s.caseCharging),
+        Triple(t.right, s.right, s.rightCharging),
     ).joinToString("  ·  ") { (label, percent, charging) ->
         "$label ${percent?.let { "$it%" } ?: "–"}" + if (charging) " ⚡" else ""
     }

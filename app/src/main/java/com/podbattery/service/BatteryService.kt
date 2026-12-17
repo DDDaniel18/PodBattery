@@ -1,5 +1,6 @@
 package com.podbattery.service
 
+import com.podbattery.ui.i18n.Strings
 import android.Manifest
 import android.app.NotificationManager
 import android.app.Service
@@ -10,14 +11,24 @@ import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.IBinder
 import android.util.Log
+import android.view.KeyEvent
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.podbattery.ble.AapClient
 import com.podbattery.ble.AapProbe
 import com.podbattery.ble.AapStatus
 import com.podbattery.ble.AirPodsScanner
+import com.podbattery.ble.AutoPause
+import com.podbattery.ble.BudPlace
+import com.podbattery.ble.EarDetectionPrefs
+import com.podbattery.ble.NoiseControl
+import com.podbattery.ble.PressAction
+import com.podbattery.ble.PressControl
+import com.podbattery.ble.PressPrefs
+import com.podbattery.ble.PressType
 import com.podbattery.ble.ExactBattery
 import com.podbattery.ble.AirPodsTracker
 import com.podbattery.ble.ProximityParser
@@ -41,6 +52,8 @@ import kotlinx.coroutines.launch
 class BatteryService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val tracker = AirPodsTracker()
+    private val autoPause = AutoPause()
+    private val callGestures by lazy { CallGestures(this) }
     private var scanJob: Job? = null
     private var shownText: String? = null
     private var startedAt = 0L
@@ -89,6 +102,7 @@ class BatteryService : Service() {
             )
             bluetoothWatcherRegistered = true
         }
+        callGestures.register()
 
         if (scanJob == null) {
             startedAt = System.currentTimeMillis()
@@ -137,7 +151,10 @@ class BatteryService : Service() {
             if (device != null) {
                 try {
                     AapStatus.set("Connecting…")
-                    AapClient(device).battery().collect {
+                    AapClient(
+                        device, onEar = ::onEar, onPress = ::onPress, onReady = ::applyPressSetup,
+                        onHead = callGestures::onSample,
+                    ).battery().collect {
                         attempt = 0
                         ExactBattery.update(it)
                         onStatusChanged()
@@ -153,6 +170,51 @@ class BatteryService : Service() {
         }
     }
 
+    private fun onEar(places: List<BudPlace>) {
+        val audio = getSystemService(AudioManager::class.java)
+        val active = EarDetectionPrefs.enabled(this) && audio.isMusicActive
+        val key = when (autoPause.onPlaces(places, active)) {
+            AutoPause.Action.PAUSE -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            AutoPause.Action.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY
+            null -> return
+        }
+        Log.d(TAG, "Ear detection: $places -> ${KeyEvent.keyCodeToString(key)}")
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+    }
+
+    private fun applyPressSetup() {
+        PressControl.setup(this).forEach(NoiseControl::send)
+    }
+
+    private fun onPress(press: PressType) {
+        val action = PressPrefs.actions(this)[press] ?: return
+        Log.d(TAG, "Press $press -> $action")
+        val audio = getSystemService(AudioManager::class.java)
+        fun key(code: Int) {
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        }
+        when (action) {
+            PressAction.PLAY_PAUSE -> key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            PressAction.NEXT -> key(KeyEvent.KEYCODE_MEDIA_NEXT)
+            PressAction.PREVIOUS -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            PressAction.VOLUME_UP ->
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            PressAction.VOLUME_DOWN ->
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            PressAction.NOISE_CONTROL -> {
+                val modes = PressPrefs.modesIfSet(this) ?: PressPrefs.DEFAULT_MODES
+                PressControl.nextMode(NoiseControl.reportedMode(), modes)?.let(NoiseControl::request)
+            }
+            // Allowed from the background because the app holds the overlay permission.
+            PressAction.ASSISTANT -> runCatching {
+                startActivity(Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { Log.w(TAG, "Could not open the assistant", it) }
+            PressAction.NONE -> Unit
+        }
+    }
+
     private suspend fun onStatusChanged() {
         updateNotification()
         ExactBattery.merge(tracker.latest)?.let { StatusStore.publish(this, it) }
@@ -162,7 +224,7 @@ class BatteryService : Service() {
     private fun updateNotification() {
         // Show the last known values even if they are a bit old: better than "Reading…" again.
         val status = ExactBattery.merge(tracker.latest) ?: return
-        val text = BatteryNotification.summary(status)
+        val text = BatteryNotification.summary(status, Strings.of(this))
         if (text == shownText) return
         shownText = text
         getSystemService(NotificationManager::class.java)
@@ -171,6 +233,7 @@ class BatteryService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        callGestures.unregister()
         AapStatus.set("Service not running")
         ExactBattery.clear()
         if (bluetoothWatcherRegistered) unregisterReceiver(bluetoothWatcher)
