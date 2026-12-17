@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -460,6 +462,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
 /**
  * One row of a settings-style list: name on the left, value or action on the right. Rows share the
  * same height; [onClick] makes the whole row tappable. [divider] draws a thin line above it.
+ * [checked] shows a switch on the right instead of [value].
  */
 @Composable
 fun SettingsRow(
@@ -468,6 +471,7 @@ fun SettingsRow(
     valueColor: Color? = null,
     labelColor: Color? = null,
     divider: Boolean = true,
+    checked: Boolean? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val skin = LocalSkin.current
@@ -483,7 +487,7 @@ fun SettingsRow(
         Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 14.dp),
+            .padding(vertical = if (checked != null) 4.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -504,6 +508,21 @@ fun SettingsRow(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End,
                 modifier = Modifier.padding(start = 12.dp).weight(1f, fill = false),
+            )
+        }
+        if (checked != null) {
+            Switch(
+                checked = checked,
+                onCheckedChange = onClick?.let { { _: Boolean -> it() } },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = if (skin.isCyber) skin.background else Color.White,
+                    checkedTrackColor = if (skin.isCyber) skin.accent else skin.good,
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = if (skin.isCyber) skin.dim else Color.White,
+                    uncheckedTrackColor = skin.dim.copy(alpha = 0.3f),
+                    uncheckedBorderColor = Color.Transparent,
+                ),
+                modifier = Modifier.padding(start = 12.dp),
             )
         }
     }

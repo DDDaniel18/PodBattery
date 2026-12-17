@@ -46,6 +46,12 @@ object NoiseControl {
         }
     }
 
+    /** Send any AAP packet over the open connection. Returns false if nothing was sent. */
+    fun send(packet: ByteArray): Boolean {
+        val session = synchronized(lock) { current } ?: return false
+        return runCatching { session.writer(packet) }.isSuccess
+    }
+
     /** Drop an unconfirmed tap: show what the AirPods last reported. */
     fun settle() = synchronized(lock) {
         if (current != null) _mode.value = reported

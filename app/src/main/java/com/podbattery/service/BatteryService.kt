@@ -10,14 +10,19 @@ import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.IBinder
 import android.util.Log
+import android.view.KeyEvent
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.podbattery.ble.AapClient
 import com.podbattery.ble.AapProbe
 import com.podbattery.ble.AapStatus
 import com.podbattery.ble.AirPodsScanner
+import com.podbattery.ble.AutoPause
+import com.podbattery.ble.BudPlace
+import com.podbattery.ble.EarDetectionPrefs
 import com.podbattery.ble.ExactBattery
 import com.podbattery.ble.AirPodsTracker
 import com.podbattery.ble.ProximityParser
@@ -41,6 +46,8 @@ import kotlinx.coroutines.launch
 class BatteryService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val tracker = AirPodsTracker()
+    private val autoPause = AutoPause()
+    private val callGestures by lazy { CallGestures(this) }
     private var scanJob: Job? = null
     private var shownText: String? = null
     private var startedAt = 0L
@@ -89,6 +96,7 @@ class BatteryService : Service() {
             )
             bluetoothWatcherRegistered = true
         }
+        callGestures.register()
 
         if (scanJob == null) {
             startedAt = System.currentTimeMillis()
@@ -137,7 +145,9 @@ class BatteryService : Service() {
             if (device != null) {
                 try {
                     AapStatus.set("Connecting…")
-                    AapClient(device).battery().collect {
+                    AapClient(
+                        device, onEar = ::onEar, onHead = callGestures::onSample,
+                    ).battery().collect {
                         attempt = 0
                         ExactBattery.update(it)
                         onStatusChanged()
@@ -151,6 +161,19 @@ class BatteryService : Service() {
             }
             delay(if (attempt < 5) AAP_RETRY_MS else AAP_SLOW_RETRY_MS)
         }
+    }
+
+    private fun onEar(places: List<BudPlace>) {
+        val audio = getSystemService(AudioManager::class.java)
+        val active = EarDetectionPrefs.enabled(this) && audio.isMusicActive
+        val key = when (autoPause.onPlaces(places, active)) {
+            AutoPause.Action.PAUSE -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            AutoPause.Action.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY
+            null -> return
+        }
+        Log.d(TAG, "Ear detection: $places -> ${KeyEvent.keyCodeToString(key)}")
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
     }
 
     private suspend fun onStatusChanged() {
@@ -171,6 +194,7 @@ class BatteryService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        callGestures.unregister()
         AapStatus.set("Service not running")
         ExactBattery.clear()
         if (bluetoothWatcherRegistered) unregisterReceiver(bluetoothWatcher)
