@@ -24,6 +24,10 @@ object ExactBattery {
     private var prefs: SharedPreferences? = null
     private var lastCase: Int? = null
     private var lastCaseAt = 0L
+    /** Model to show when only AAP data is available (the AAP battery packet has no model). */
+    private var lastModel = AirPodsStatus.AIRPODS_PRO_3
+    /** [lastModel] came from the connected AirPods themselves, so it beats any broadcast. */
+    private var modelFromAap = false
 
     /** Load the last exact case value (the AirPods only report the case while a bud is inside). */
     fun init(context: Context) {
@@ -32,6 +36,7 @@ object ExactBattery {
         prefs = p
         lastCase = p.getInt("case", -1).takeIf { it >= 0 }
         lastCaseAt = p.getLong("caseAt", 0L)
+        lastModel = p.getInt("model", lastModel)
     }
 
     fun update(battery: AapBattery) {
@@ -50,8 +55,20 @@ object ExactBattery {
         }
     }
 
+    fun setModel(modelId: Int) {
+        modelFromAap = true
+        saveModel(modelId)
+    }
+
+    private fun saveModel(modelId: Int) {
+        if (modelId == lastModel) return
+        lastModel = modelId
+        prefs?.edit()?.putInt("model", modelId)?.apply()
+    }
+
     fun clear() {
         _state.value = null
+        modelFromAap = false
     }
 
     /** Best case value: live exact > remembered exact (if it still fits the broadcast) > broadcast. */
@@ -64,12 +81,13 @@ object ExactBattery {
 
     /** [base] with exact battery values when available; works even before any broadcast arrives. */
     fun merge(base: AirPodsStatus?): AirPodsStatus? {
+        if (base != null && !modelFromAap && AirPodsStatus.isSupported(base.modelId)) saveModel(base.modelId)
         val exact = _state.value
         if (exact == null) {
             return base?.copy(case = bestCase(null, base.case))
         }
         val status = base ?: AirPodsStatus(
-            modelId = AirPodsStatus.AIRPODS_PRO_3,
+            modelId = lastModel,
             left = null, right = null, case = null,
             leftCharging = false, rightCharging = false, caseCharging = false,
             leftInEar = false, rightInEar = false,
@@ -77,6 +95,7 @@ object ExactBattery {
             rssi = 0,
         )
         return status.copy(
+            modelId = if (modelFromAap) lastModel else status.modelId,
             left = exact.left ?: status.left,
             right = exact.right ?: status.right,
             case = bestCase(exact.case, status.case),

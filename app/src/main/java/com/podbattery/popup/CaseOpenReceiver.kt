@@ -12,7 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** Woken by [BackgroundScan] when an AirPods Pro 3 case is open nearby (app may be closed). */
+/** Woken by [BackgroundScan] when a supported AirPods case is open nearby (app may be closed). */
 class CaseOpenReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
