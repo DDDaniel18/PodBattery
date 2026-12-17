@@ -34,8 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -73,6 +71,11 @@ import com.podbattery.ui.BodyText
 import com.podbattery.ui.BudRing
 import com.podbattery.ble.AapStatus
 import com.podbattery.ble.ListeningMode
+import com.podbattery.ble.EarDetectionPrefs
+import com.podbattery.ble.AapProbe
+import com.podbattery.ble.HeadGesturePrefs
+import com.podbattery.service.BatteryService
+import com.podbattery.service.CallGestures
 import com.podbattery.ble.NoiseControl
 import com.podbattery.ui.CaseBar
 import com.podbattery.ui.PacketInspector
@@ -217,6 +220,8 @@ private fun App(vm: BatteryViewModel = viewModel()) {
         }
 
         if (state.status?.hasAnc == true) NoiseControlPanel()
+
+        GesturesPanel()
 
         if (hasPermission && !notificationsReady) {
             Notice(
@@ -380,6 +385,58 @@ private fun NoiseControlPanel() {
             BodyText("Connect your AirPods to change the mode.", color = skin.dim, size = 12)
         }
     }
+}
+
+@Composable
+private fun GesturesPanel() {
+    val skin = LocalSkin.current
+    val context = LocalContext.current
+    val earDetection by EarDetectionPrefs.flow(context).collectAsState()
+    val on = earDetection != false
+    Panel(Modifier.fillMaxWidth()) {
+        SectionLabel("Gestures")
+        Spacer(Modifier.height(4.dp))
+        SettingsRow(
+            "Automatic ear detection",
+            divider = false,
+            checked = on,
+            onClick = { EarDetectionPrefs.set(context, !on) },
+        )
+        BodyText("Pauses when you take an AirPod out, resumes when you put it back.", color = skin.dim, size = 12)
+        Spacer(Modifier.height(8.dp))
+        HeadGestureSetting()
+    }
+}
+
+@Composable
+private fun HeadGestureSetting() {
+    val skin = LocalSkin.current
+    val context = LocalContext.current
+    val saved by HeadGesturePrefs.flow(context).collectAsState()
+    val on = saved == true && CallGestures.hasPermissions(context)
+    fun enable() {
+        HeadGesturePrefs.set(context, true)
+        // A running service registers for call events on each start.
+        if (AapProbe.connectedAirPods(context) != null) runCatching {
+            ContextCompat.startForegroundService(context, Intent(context, BatteryService::class.java))
+        }
+    }
+    val askPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (CallGestures.hasPermissions(context)) enable()
+    }
+    SettingsRow(
+        "Answer calls with head gestures",
+        divider = false,
+        checked = on,
+        onClick = {
+            when {
+                on -> HeadGesturePrefs.set(context, false)
+                CallGestures.hasPermissions(context) -> enable()
+                else -> askPermissions.launch(CallGestures.PERMISSIONS)
+            }
+        },
+    )
+    BodyText("Nod to answer, shake your head to decline.", color = skin.dim, size = 12)
 }
 
 @Composable

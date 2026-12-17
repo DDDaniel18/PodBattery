@@ -28,7 +28,13 @@ data class AapBattery(
  *
  * Needs the hidden-API developer setting (see AapProbe); without it, socket creation fails.
  */
-class AapClient(private val device: BluetoothDevice) {
+class AapClient(
+    private val device: BluetoothDevice,
+    /** In-ear changes; called on the reader thread. */
+    private val onEar: (List<BudPlace>) -> Unit = {},
+    /** Head-tracking samples (only while [HeadTracking.START] is on); called on the reader thread. */
+    private val onHead: (HeadSample) -> Unit = {},
+) {
 
     fun battery(): Flow<AapBattery> = callbackFlow {
         val socket = AapProbe.createSocket(device)
@@ -54,7 +60,10 @@ class AapClient(private val device: BluetoothDevice) {
                 val rawOut = socket.outputStream
                 // The reader thread and NoiseControl (UI) both write: one packet at a time.
                 val out = object {
-                    fun write(b: ByteArray) = synchronized(rawOut) { rawOut.write(b) }
+                    fun write(b: ByteArray) = synchronized(rawOut) {
+                        Log.v(TAG, "-> ${b.toHex()}")
+                        rawOut.write(b)
+                    }
                 }
                 out.write(HANDSHAKE)
                 Log.d(TAG, "Connected, handshake sent")
@@ -77,6 +86,12 @@ class AapClient(private val device: BluetoothDevice) {
                     val n = input.read(buffer)
                     if (n < 0) break
                     val packet = buffer.copyOf(n)
+                    // Head samples arrive ~25 times a second: hand them over without logging.
+                    val head = HeadTracking.parse(packet)
+                    if (head != null) {
+                        onHead(head)
+                        continue
+                    }
                     Log.v(TAG, "<- ${packet.toHex()}")
                     // Subscribe only after the AirPods answer the handshake (01 00 04 00 ...).
                     if (!subscribed && n >= 4 && packet[0] == 0x01.toByte() && packet[2] == 0x04.toByte()) {
@@ -92,6 +107,7 @@ class AapClient(private val device: BluetoothDevice) {
                         Log.d(TAG, "Listening mode $mode")
                         synchronized(sessionLock) { session?.let { NoiseControl.onReported(it, mode) } }
                     }
+                    AutoPause.parse(packet)?.let(onEar)
                     parseModelNumber(packet)?.let { number ->
                         Log.d(TAG, "Model number $number")
                         AirPodsStatus.MODEL_NUMBERS[number]?.let(ExactBattery::setModel)
@@ -126,7 +142,7 @@ class AapClient(private val device: BluetoothDevice) {
         private const val RESUBSCRIBE_TRIES = 3
 
         private val HANDSHAKE = bytes(0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
-        private val SET_FEATURES = bytes(0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+        private val SET_FEATURES = bytes(0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xD7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
         private val REQUEST_NOTIFICATIONS = bytes(0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF, 0xFF, 0xFF, 0xFF)
 
         private const val COMPONENT_RIGHT = 0x02
