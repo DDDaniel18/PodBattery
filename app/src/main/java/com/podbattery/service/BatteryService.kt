@@ -1,5 +1,6 @@
 package com.podbattery.service
 
+import com.podbattery.ui.i18n.Strings
 import android.Manifest
 import android.app.NotificationManager
 import android.app.Service
@@ -185,7 +186,7 @@ class BatteryService : Service() {
     private fun updateNotification() {
         // Show the last known values even if they are a bit old: better than "Reading…" again.
         val status = ExactBattery.merge(tracker.latest) ?: return
-        val text = BatteryNotification.summary(status)
+        val text = BatteryNotification.summary(status, Strings.of(this))
         if (text == shownText) return
         shownText = text
         getSystemService(NotificationManager::class.java)

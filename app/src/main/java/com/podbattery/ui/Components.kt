@@ -1,5 +1,6 @@
 package com.podbattery.ui
 
+import com.podbattery.ui.i18n.LocalStrings
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.core.LinearEasing
@@ -260,11 +261,12 @@ fun BudRing(
             Text(label, color = skin.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.height(4.dp))
+        val t = LocalStrings.current
         when {
-            charging -> Tag("⚡ Charging", skin.charging)
-            inEar -> Tag("◉ In ear", skin.inEar)
-            percent == null -> Tag("No signal", skin.dim)
-            skin.isCyber -> Tag("Standby", skin.dim)
+            charging -> Tag("⚡ ${t.charging}", skin.charging)
+            inEar -> Tag("◉ ${t.inEar}", skin.inEar)
+            percent == null -> Tag(t.noSignal, skin.dim)
+            skin.isCyber -> Tag(t.standby, skin.dim)
         }
     }
 }
@@ -295,23 +297,24 @@ fun CaseBar(percent: Int?, charging: Boolean, lid: LidState, modifier: Modifier 
     val skin = LocalSkin.current
     val color = skin.levelColor(percent)
     val fill by animateFloatAsState((percent ?: 0) / 100f, tween(900), label = "caseFill")
+    val t = LocalStrings.current
 
     Panel(modifier.fillMaxWidth(), accent = color) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (skin.isCyber) {
-                Text("CASE", color = skin.text, fontFamily = skin.font, fontSize = 14.sp, letterSpacing = 4.sp)
+                Text(t.case.uppercase(), color = skin.text, fontFamily = skin.font, fontSize = 14.sp, letterSpacing = 4.sp)
             } else {
-                Text("Case", color = skin.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(t.case, color = skin.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.weight(1f))
             when (lid) {
-                LidState.OPEN -> Tag("Lid open", skin.accent)
-                LidState.CLOSED -> Tag("Lid closed", skin.dim)
+                LidState.OPEN -> Tag(t.lidOpen, skin.accent)
+                LidState.CLOSED -> Tag(t.lidClosed, skin.dim)
                 LidState.UNKNOWN -> {}
             }
             if (charging) {
                 Spacer(Modifier.width(6.dp))
-                Tag("⚡ Charging", skin.charging)
+                Tag("⚡ ${t.charging}", skin.charging)
             }
         }
         Spacer(Modifier.height(12.dp))

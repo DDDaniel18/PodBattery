@@ -1,5 +1,6 @@
 package com.podbattery.widget
 
+import com.podbattery.ui.i18n.Strings
 import android.content.Context
 import android.view.View
 import androidx.compose.runtime.Composable
@@ -47,7 +48,7 @@ class BatteryWidget : GlanceAppWidget() {
             val snapshot = remember(version) { StatusStore.read(context) }
             val time = snapshot?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at)) }
             val look = if (StylePrefs.get(context) == AppStyle.APPLE) WidgetLook.Apple else WidgetLook.Cyber
-            WidgetContent(snapshot, time, rtl, look)
+            WidgetContent(snapshot, time, rtl, look, Strings.of(context))
         }
     }
 }
@@ -89,7 +90,7 @@ private class WidgetLook(
 }
 
 @Composable
-private fun WidgetContent(snapshot: StatusStore.Snapshot?, time: String?, rtl: Boolean, look: WidgetLook) {
+private fun WidgetContent(snapshot: StatusStore.Snapshot?, time: String?, rtl: Boolean, look: WidgetLook, t: Strings) {
     val font = if (look.mono) GlanceFontFamily.Monospace else null
     val secondary = TextStyle(color = look.dim, fontSize = 11.sp, fontFamily = font)
     fun label(text: String) = if (look.mono) text.uppercase() else text
@@ -104,13 +105,13 @@ private fun WidgetContent(snapshot: StatusStore.Snapshot?, time: String?, rtl: B
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (snapshot == null) {
-            Text(label("Open PodBattery near your AirPods"), style = secondary)
+            Text(label(t.openNearAirPods), style = secondary)
         } else {
             val s = snapshot.status
             val cells = listOf(
-                Triple("Left", s.left, s.leftCharging),
-                Triple("Case", s.case, s.caseCharging),
-                Triple("Right", s.right, s.rightCharging),
+                Triple(t.left, s.left, s.leftCharging),
+                Triple(t.case, s.case, s.caseCharging),
+                Triple(t.right, s.right, s.rightCharging),
             )
             // Widgets follow the phone's language direction; keep Left physically on the left.
             Row(GlanceModifier.fillMaxWidth()) {
@@ -133,7 +134,7 @@ private fun WidgetContent(snapshot: StatusStore.Snapshot?, time: String?, rtl: B
                 }
             }
             Spacer(GlanceModifier.height(4.dp))
-            val freshness = if (snapshot.live) label("● Live") else label("Updated $time")
+            val freshness = label(if (snapshot.live) t.live else t.updatedAt(time.orEmpty()))
             Text(
                 if (look.mono) "// ${s.modelName.uppercase()} · $freshness" else "${s.modelName} · $freshness",
                 style = secondary.copy(fontSize = 10.sp, color = if (snapshot.live) look.live else look.dim),
