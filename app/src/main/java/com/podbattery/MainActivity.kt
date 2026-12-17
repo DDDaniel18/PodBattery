@@ -477,6 +477,7 @@ private fun CoroutineScope.applyPressSetup(context: android.content.Context) = l
 @Composable
 private fun PressSettings(hasAnc: Boolean) {
     val skin = LocalSkin.current
+    val t = LocalStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val actions by PressPrefs.actionsFlow(context).collectAsState()
@@ -485,9 +486,9 @@ private fun PressSettings(hasAnc: Boolean) {
     PressType.entries.forEach { type ->
         val current = actions?.get(type) ?: type.default
         ChoiceRow(
-            label = type.label,
-            value = current.label,
-            options = choices.map { it to (if (it == type.default) "${it.label} (default)" else it.label) },
+            label = t.pressType(type),
+            value = t.pressAction(current),
+            options = choices.map { it to (if (it == type.default) t.withDefault(t.pressAction(it)) else t.pressAction(it)) },
             onSelect = {
                 PressPrefs.setAction(context, type, it)
                 scope.applyPressSetup(context)
@@ -498,11 +499,11 @@ private fun PressSettings(hasAnc: Boolean) {
     if (hasAnc && holdCycles) {
         val modes = savedModes ?: PressPrefs.DEFAULT_MODES
         Spacer(Modifier.height(12.dp))
-        BodyText("Press and hold cycles through", color = skin.dim, size = 12)
+        BodyText(t.holdCyclesThrough, color = skin.dim, size = 12)
         ListeningMode.entries.forEach { mode ->
             val on = mode in modes
             SettingsRow(
-                mode.label,
+                t.mode(mode),
                 checked = on,
                 divider = mode != ListeningMode.entries.first(),
                 onClick = {

@@ -6,25 +6,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Stem presses, with the code the AirPods use in a stem-press packet. */
-enum class PressType(val code: Int, val label: String, val default: PressAction) {
-    SINGLE(0x05, "Press once", PressAction.PLAY_PAUSE),
-    DOUBLE(0x06, "Press twice", PressAction.NEXT),
-    TRIPLE(0x07, "Press three times", PressAction.PREVIOUS),
-    LONG(0x08, "Press and hold", PressAction.NOISE_CONTROL);
+enum class PressType(val code: Int, val default: PressAction) {
+    SINGLE(0x05, PressAction.PLAY_PAUSE),
+    DOUBLE(0x06, PressAction.NEXT),
+    TRIPLE(0x07, PressAction.PREVIOUS),
+    LONG(0x08, PressAction.NOISE_CONTROL);
 
     /** Bit in the stem-config command: set = send this press to the app instead of handling it. */
     val bit: Int get() = 1 shl (code - 0x05)
 }
 
-enum class PressAction(val label: String) {
-    PLAY_PAUSE("Play / Pause"),
-    NEXT("Next track"),
-    PREVIOUS("Previous track"),
-    VOLUME_UP("Volume up"),
-    VOLUME_DOWN("Volume down"),
-    NOISE_CONTROL("Noise control"),
-    ASSISTANT("Voice assistant"),
-    NONE("Do nothing"),
+enum class PressAction {
+    PLAY_PAUSE,
+    NEXT,
+    PREVIOUS,
+    VOLUME_UP,
+    VOLUME_DOWN,
+    NOISE_CONTROL,
+    ASSISTANT,
+    NONE,
 }
 
 /**
