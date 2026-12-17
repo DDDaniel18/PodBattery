@@ -216,7 +216,7 @@ private fun App(vm: BatteryViewModel = viewModel()) {
             else -> Dashboard(state.status!!)
         }
 
-        if (state.status != null) NoiseControlPanel()
+        if (state.status?.hasAnc == true) NoiseControlPanel()
 
         if (hasPermission && !notificationsReady) {
             Notice(
@@ -326,7 +326,7 @@ private fun SearchingPanel() {
     Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             SearchingAnimation()
-            SearchingText(if (skin.isCyber) "Scanning for AirPods Pro 3" else "Looking for your AirPods")
+            SearchingText(if (skin.isCyber) "Scanning for AirPods" else "Looking for your AirPods")
             Spacer(Modifier.height(6.dp))
             BodyText("Open the case next to your phone.", color = skin.dim, size = 12)
         }

@@ -16,7 +16,7 @@ import com.podbattery.model.AirPodsStatus
 
 /**
  * A scan that Android keeps running on the Bluetooth chip even when the app is closed, and that
- * wakes [CaseOpenReceiver] only for: AirPods Pro 3, both buds in the case, lid open.
+ * wakes [CaseOpenReceiver] only for: a supported AirPods model, both buds in the case, lid open.
  * Everyone else's AirPods never wake the app.
  *
  * Android drops it on reboot, app update or force stop, so it is re-armed from the app,
@@ -33,7 +33,24 @@ object BackgroundScan {
         val scanner = context.getSystemService(BluetoothManager::class.java)
             ?.adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: return
 
-        val model = AirPodsStatus.AIRPODS_PRO_3
+        val filters = AirPodsStatus.KNOWN_MODELS.keys.map(::caseOpenFilter)
+        val settings = ScanSettings.Builder()
+            // Ask for the fastest mode: short lid openings were missed in LOW_POWER. Android
+            // throttles it by itself while the screen is off or the app is in the background.
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .build()
+
+        val pending = pendingIntent(context)
+        try {
+            scanner.stopScan(pending)
+            val result = scanner.startScan(filters, settings, pending)
+            Log.d(TAG, "Armed for ${filters.size} models (result $result)")
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not arm background scan", e)
+        }
+    }
+
+    private fun caseOpenFilter(model: Int): ScanFilter {
         // Byte layout: see ProximityParser. Mask bits that must match; 0 = don't care.
         val data = byteArrayOf(
             0x07, 0x19, 0x01, (model shr 8).toByte(), model.toByte(),
@@ -47,23 +64,9 @@ object BackgroundScan {
             0, 0,
             0x08,
         )
-        val filter = ScanFilter.Builder()
+        return ScanFilter.Builder()
             .setManufacturerData(ProximityParser.APPLE_COMPANY_ID, data, mask)
             .build()
-        val settings = ScanSettings.Builder()
-            // Ask for the fastest mode: short lid openings were missed in LOW_POWER. Android
-            // throttles it by itself while the screen is off or the app is in the background.
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-            .build()
-
-        val pending = pendingIntent(context)
-        try {
-            scanner.stopScan(pending)
-            val result = scanner.startScan(listOf(filter), settings, pending)
-            Log.d(TAG, "Armed (result $result)")
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not arm background scan", e)
-        }
     }
 
     private fun pendingIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(

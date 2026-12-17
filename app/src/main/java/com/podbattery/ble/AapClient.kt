@@ -2,6 +2,7 @@ package com.podbattery.ble
 
 import android.bluetooth.BluetoothDevice
 import android.util.Log
+import com.podbattery.model.AirPodsStatus
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -91,6 +92,10 @@ class AapClient(private val device: BluetoothDevice) {
                         Log.d(TAG, "Listening mode $mode")
                         synchronized(sessionLock) { session?.let { NoiseControl.onReported(it, mode) } }
                     }
+                    parseModelNumber(packet)?.let { number ->
+                        Log.d(TAG, "Model number $number")
+                        AirPodsStatus.MODEL_NUMBERS[number]?.let(ExactBattery::setModel)
+                    }
                     parseBattery(packet)?.let {
                         gotBattery = true
                         Log.d(TAG, "Battery $it")
@@ -159,6 +164,18 @@ class AapClient(private val device: BluetoothDevice) {
                 }
             }
             return AapBattery(left, right, case, leftCharging, rightCharging, caseCharging)
+        }
+
+        private val MODEL_NUMBER = Regex("A\\d{4}")
+
+        /**
+         * Device info: 04 00 04 00 1D 00, a few bytes, then NUL-separated strings: name, model
+         * number (e.g. "A3055"), maker, serial, firmware...
+         */
+        fun parseModelNumber(p: ByteArray): String? {
+            val header = bytes(0x04, 0x00, 0x04, 0x00, 0x1D, 0x00)
+            if (p.size < 7 || !p.copyOfRange(0, 6).contentEquals(header)) return null
+            return String(p, 6, p.size - 6, Charsets.ISO_8859_1).split('\u0000').firstOrNull(MODEL_NUMBER::matches)
         }
 
         private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }

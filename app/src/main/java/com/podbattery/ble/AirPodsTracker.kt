@@ -8,11 +8,13 @@ import com.podbattery.model.LidState
  * Shared by the screen and the notification service.
  *
  * - Each bud broadcasts the state of both, so the newest matching packet wins.
- * - The broadcast has no per-device ID, so "yours" = the right model, near the phone.
+ * - The broadcast has no per-device ID, so "yours" = a supported model, near the phone. Once a
+ *   model is tracked, other models are ignored until it goes stale, so two pairs nearby don't
+ *   make it flip back and forth.
  * - Only a bud in the case knows the lid state; the buds take turns broadcasting, so the
  *   last known lid state is carried over the other bud's packets for a few seconds.
  */
-class AirPodsTracker(private val modelId: Int = AirPodsStatus.AIRPODS_PRO_3) {
+class AirPodsTracker(private val accepts: (Int) -> Boolean = AirPodsStatus::isSupported) {
     private var lastKnownLid = LidState.UNKNOWN
     private var lidAt = 0L
 
@@ -26,7 +28,9 @@ class AirPodsTracker(private val modelId: Int = AirPodsStatus.AIRPODS_PRO_3) {
     fun onPacket(packet: RawPacket): Boolean {
         if (packet.rssi < MIN_RSSI) return false
         val parsed = ProximityParser.parse(packet.bytes, packet.rssi) ?: return false
-        if (parsed.modelId != modelId) return false
+        if (!accepts(parsed.modelId)) return false
+        val tracked = latest?.takeIf { packet.timestamp - latestAt <= STATUS_STALE_MS }
+        if (tracked != null && tracked.modelId != parsed.modelId) return false
 
         if (parsed.lid != LidState.UNKNOWN) {
             lastKnownLid = parsed.lid
