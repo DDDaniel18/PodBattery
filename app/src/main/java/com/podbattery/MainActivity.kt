@@ -72,6 +72,11 @@ import com.podbattery.ui.BudRing
 import com.podbattery.ble.AapStatus
 import com.podbattery.ble.ListeningMode
 import com.podbattery.ble.EarDetectionPrefs
+import com.podbattery.ui.i18n.English
+import com.podbattery.ui.i18n.Language
+import com.podbattery.ui.i18n.LanguagePrefs
+import com.podbattery.ui.i18n.LocalStrings
+import com.podbattery.ui.i18n.Strings
 import com.podbattery.ble.AapProbe
 import com.podbattery.ble.HeadGesturePrefs
 import com.podbattery.service.BatteryService
@@ -113,8 +118,13 @@ class MainActivity : ComponentActivity() {
                     }
                     enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
                 }
-                // English-only UI with physical Left/Right: keep it left-to-right in every language.
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { App() }
+                val language by LanguagePrefs.flow(this).collectAsState()
+                val current = language ?: Language.EN
+                // Hebrew is right-to-left; the earbuds row stays left-to-right (see Dashboard).
+                CompositionLocalProvider(
+                    LocalStrings provides Strings.of(current),
+                    LocalLayoutDirection provides if (current.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                ) { App() }
             }
         }
     }
@@ -131,6 +141,7 @@ private val ALL_PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN) + NOTI
 private fun App(vm: BatteryViewModel = viewModel()) {
     val context = LocalContext.current
     val skin = LocalSkin.current
+    val t = LocalStrings.current
     fun granted(permission: String) =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
@@ -182,23 +193,23 @@ private fun App(vm: BatteryViewModel = viewModel()) {
             // Hidden debug tools: tap the title 7 times.
             if (debugMode != true && tapUnlock.tap(System.currentTimeMillis())) {
                 DebugMode.set(context, true)
-                Toast.makeText(context, "Debug mode on", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, t.debugModeOn, Toast.LENGTH_SHORT).show()
             }
         }
 
         when {
             !hasPermission -> Notice(
                 accent = skin.accent2,
-                title = "Access required",
-                message = "Nearby devices permission is needed to read the AirPods broadcast.",
-                action = "Grant permissions",
+                title = t.accessRequired,
+                message = t.accessMessage,
+                action = t.grantPermissions,
                 onAction = requestAll,
             )
             state.bluetoothOff -> Notice(
                 accent = skin.mid,
-                title = "Bluetooth is off",
-                message = "Turn Bluetooth on to read your AirPods' battery.",
-                action = "Turn on Bluetooth",
+                title = t.bluetoothIsOff,
+                message = t.bluetoothMessage,
+                action = t.turnOnBluetooth,
                 onAction = {
                     // Scanning resumes automatically once Bluetooth is on.
                     if (granted(Manifest.permission.BLUETOOTH_CONNECT)) {
@@ -210,9 +221,9 @@ private fun App(vm: BatteryViewModel = viewModel()) {
             )
             state.error != null -> Notice(
                 accent = skin.low,
-                title = "Scan failed",
+                title = t.scanFailed,
                 message = state.error!!,
-                action = "Retry",
+                action = t.retry,
                 onAction = vm::start,
             )
             state.status == null -> SearchingPanel()
@@ -226,9 +237,9 @@ private fun App(vm: BatteryViewModel = viewModel()) {
         if (hasPermission && !notificationsReady) {
             Notice(
                 accent = skin.accent2,
-                title = "Alerts disabled",
-                message = "Allow notifications to see the battery when your AirPods connect and when you open the case.",
-                action = "Enable alerts",
+                title = t.alertsDisabled,
+                message = t.alertsMessage,
+                action = t.enableAlerts,
                 onAction = requestAll,
             )
         }
@@ -262,6 +273,7 @@ private fun App(vm: BatteryViewModel = viewModel()) {
 @Composable
 private fun Header(state: UiState, hasPermission: Boolean, onTitleTap: () -> Unit) {
     val skin = LocalSkin.current
+    val t = LocalStrings.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(
             Modifier
@@ -285,11 +297,11 @@ private fun Header(state: UiState, hasPermission: Boolean, onTitleTap: () -> Uni
             }
         }
         when {
-            !hasPermission -> StatusDot("Locked", skin.accent2, pulsing = false)
-            state.bluetoothOff -> StatusDot("Bluetooth off", skin.mid, pulsing = false)
-            state.error != null -> StatusDot("Error", skin.low, pulsing = true)
-            state.status != null -> StatusDot(if (skin.isCyber) "Linked" else "Connected", skin.good.takeIf { !skin.isCyber } ?: skin.terminal, pulsing = true)
-            else -> StatusDot("Scanning", skin.accent, pulsing = true)
+            !hasPermission -> StatusDot(t.locked, skin.accent2, pulsing = false)
+            state.bluetoothOff -> StatusDot(t.bluetoothOff, skin.mid, pulsing = false)
+            state.error != null -> StatusDot(t.error, skin.low, pulsing = true)
+            state.status != null -> StatusDot(if (skin.isCyber) t.linked else t.connected, skin.good.takeIf { !skin.isCyber } ?: skin.terminal, pulsing = true)
+            else -> StatusDot(t.scanning, skin.accent, pulsing = true)
         }
     }
 }
@@ -297,6 +309,7 @@ private fun Header(state: UiState, hasPermission: Boolean, onTitleTap: () -> Uni
 @Composable
 private fun Dashboard(status: AirPodsStatus) {
     val skin = LocalSkin.current
+    val t = LocalStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Panel(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -310,15 +323,18 @@ private fun Dashboard(status: AirPodsStatus) {
                     modifier = Modifier.weight(1f),
                 )
                 when {
-                    status.exact && skin.isCyber -> BodyText("EXACT · AAP", color = skin.terminal, size = 11)
-                    status.exact -> BodyText("Exact", color = skin.dim, size = 11)
+                    status.exact && skin.isCyber -> BodyText("${t.exact.uppercase()} · AAP", color = skin.terminal, size = 11)
+                    status.exact -> BodyText(t.exact, color = skin.dim, size = 11)
                     else -> BodyText(if (skin.isCyber) "SIG ${status.rssi} dBm" else "${status.rssi} dBm", color = skin.dim, size = 11)
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                BudRing("Left", status.left, status.leftCharging, status.leftInEar, Modifier.weight(1f))
-                BudRing("Right", status.right, status.rightCharging, status.rightInEar, Modifier.weight(1f))
+            // Physical sides: Left stays on the left in every language.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    BudRing(t.left, status.left, status.leftCharging, status.leftInEar, Modifier.weight(1f))
+                    BudRing(t.right, status.right, status.rightCharging, status.rightInEar, Modifier.weight(1f))
+                }
             }
         }
         CaseBar(status.case, status.caseCharging, status.lid)
@@ -328,12 +344,13 @@ private fun Dashboard(status: AirPodsStatus) {
 @Composable
 private fun SearchingPanel() {
     val skin = LocalSkin.current
+    val t = LocalStrings.current
     Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             SearchingAnimation()
-            SearchingText(if (skin.isCyber) "Scanning for AirPods" else "Looking for your AirPods")
+            SearchingText(if (skin.isCyber) t.scanningForAirPods else t.lookingForAirPods)
             Spacer(Modifier.height(6.dp))
-            BodyText("Open the case next to your phone.", color = skin.dim, size = 12)
+            BodyText(t.openCaseNearPhone, color = skin.dim, size = 12)
         }
     }
 }
@@ -354,17 +371,18 @@ private const val SETTLE_MS = 2_000L
 @Composable
 private fun NoiseControlPanel() {
     val skin = LocalSkin.current
+    val t = LocalStrings.current
     val scope = rememberCoroutineScope()
     val mode by NoiseControl.mode.collectAsState()
     val available by NoiseControl.available.collectAsState()
     var settleJob by remember { mutableStateOf<Job?>(null) }
     Panel(Modifier.fillMaxWidth()) {
-        SectionLabel("Noise control")
+        SectionLabel(t.noiseControl)
         Spacer(Modifier.height(10.dp))
         Segmented(
             // No Off: AirPods Pro 3 refuse it unless "Allow Off" is enabled (see CLAUDE.md ideas).
             options = ListeningMode.entries.filter { it != ListeningMode.OFF }
-                .map { it to if (skin.isCyber) it.shortLabel else it.label },
+                .map { it to if (skin.isCyber && t == English) it.shortLabel else t.mode(it) },
             selected = mode,
             // Socket write: keep it off the main thread.
             onSelect = { m ->
@@ -382,7 +400,7 @@ private fun NoiseControlPanel() {
         )
         if (!available) {
             Spacer(Modifier.height(8.dp))
-            BodyText("Connect your AirPods to change the mode.", color = skin.dim, size = 12)
+            BodyText(t.connectToChangeMode, color = skin.dim, size = 12)
         }
     }
 }
@@ -390,19 +408,20 @@ private fun NoiseControlPanel() {
 @Composable
 private fun GesturesPanel() {
     val skin = LocalSkin.current
+    val t = LocalStrings.current
     val context = LocalContext.current
     val earDetection by EarDetectionPrefs.flow(context).collectAsState()
     val on = earDetection != false
     Panel(Modifier.fillMaxWidth()) {
-        SectionLabel("Gestures")
+        SectionLabel(t.gestures)
         Spacer(Modifier.height(4.dp))
         SettingsRow(
-            "Automatic ear detection",
+            t.earDetection,
             divider = false,
             checked = on,
             onClick = { EarDetectionPrefs.set(context, !on) },
         )
-        BodyText("Pauses when you take an AirPod out, resumes when you put it back.", color = skin.dim, size = 12)
+        BodyText(t.earDetectionInfo, color = skin.dim, size = 12)
         Spacer(Modifier.height(8.dp))
         HeadGestureSetting()
     }
@@ -411,6 +430,7 @@ private fun GesturesPanel() {
 @Composable
 private fun HeadGestureSetting() {
     val skin = LocalSkin.current
+    val t = LocalStrings.current
     val context = LocalContext.current
     val saved by HeadGesturePrefs.flow(context).collectAsState()
     val on = saved == true && CallGestures.hasPermissions(context)
@@ -425,7 +445,7 @@ private fun HeadGestureSetting() {
         if (CallGestures.hasPermissions(context)) enable()
     }
     SettingsRow(
-        "Answer calls with head gestures",
+        t.headGestures,
         divider = false,
         checked = on,
         onClick = {
@@ -436,16 +456,18 @@ private fun HeadGestureSetting() {
             }
         },
     )
-    BodyText("Nod to answer, shake your head to decline.", color = skin.dim, size = 12)
+    BodyText(t.headGesturesInfo, color = skin.dim, size = 12)
 }
 
 @Composable
 private fun AppearancePanel() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val t = LocalStrings.current
     val style by StylePrefs.flow(context).collectAsState()
+    val language by LanguagePrefs.flow(context).collectAsState()
     Panel(Modifier.fillMaxWidth()) {
-        SectionLabel("Appearance")
+        SectionLabel(t.appearance)
         Spacer(Modifier.height(10.dp))
         Segmented(
             options = listOf(AppStyle.CYBER to "Cyber", AppStyle.APPLE to "Apple"),
@@ -455,29 +477,41 @@ private fun AppearancePanel() {
                 scope.launch { StatusStore.refreshWidgets(context) } // widget follows the style
             },
         )
+        Spacer(Modifier.height(16.dp))
+        SectionLabel(t.language)
+        Spacer(Modifier.height(10.dp))
+        Segmented(
+            options = Language.entries.map { it to it.label },
+            selected = language ?: Language.EN,
+            onSelect = {
+                LanguagePrefs.set(context, it)
+                scope.launch { StatusStore.refreshWidgets(context) }
+            },
+        )
     }
 }
 
 @Composable
 private fun PopupPanel(overlayAllowed: Boolean, onAllowOverlay: () -> Unit, showTest: Boolean, onTest: (() -> Unit)?) {
     val skin = LocalSkin.current
+    val t = LocalStrings.current
     Panel(Modifier.fillMaxWidth()) {
-        SectionLabel("Case-open popup")
+        SectionLabel(t.casePopup)
         Spacer(Modifier.height(8.dp))
         if (overlayAllowed) {
-            BodyText("Card slides up over any app when you open the case.")
+            BodyText(t.casePopupInfo)
             if (showTest) {
                 Spacer(Modifier.height(12.dp))
                 if (onTest != null) {
-                    ActionButton("Test popup", onTest)
+                    ActionButton(t.testPopup, onTest)
                 } else {
-                    BodyText("Open the case to enable the test button.", color = skin.dim, size = 12)
+                    BodyText(t.openCaseForTest, color = skin.dim, size = 12)
                 }
             }
         } else {
-            BodyText("Using a drop-down notification. For the iPhone-style card, allow \"Display over other apps\".")
+            BodyText(t.notificationFallback)
             Spacer(Modifier.height(12.dp))
-            ActionButton("Allow overlay", onAllowOverlay)
+            ActionButton(t.allowOverlay, onAllowOverlay)
         }
     }
 }
