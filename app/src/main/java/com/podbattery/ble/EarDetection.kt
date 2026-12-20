@@ -37,7 +37,9 @@ class AutoPause {
         val target = pausedWith ?: return null
         if (now < target) return null
         pausedWith = null
-        return if (musicActive) null else Action.PLAY
+        // Not gated on musicActive: it stays true for a few seconds after a pause, and PLAY (unlike
+        // PLAY_PAUSE) does nothing if the music is already playing.
+        return Action.PLAY
     }
 
     companion object {
@@ -46,12 +48,13 @@ class AutoPause {
             if (p.size < 8) return null
             val header = byteArrayOf(0x04, 0x00, 0x04, 0x00, 0x06, 0x00)
             if (!p.copyOfRange(0, 6).contentEquals(header)) return null
+            // 03 = in a closed case (seen with one bud in the ear and the other in the closed case).
+            // Anything else unknown still counts as "not in the ear", so the packet isn't lost.
             return listOf(p[6], p[7]).map {
                 when (it.toInt()) {
                     0 -> BudPlace.IN_EAR
-                    1 -> BudPlace.OUT_OF_EAR
-                    2 -> BudPlace.IN_CASE
-                    else -> return null
+                    2, 3 -> BudPlace.IN_CASE
+                    else -> BudPlace.OUT_OF_EAR
                 }
             }
         }
