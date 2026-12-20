@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -82,6 +85,10 @@ import com.podbattery.ble.HeadGesturePrefs
 import com.podbattery.service.BatteryService
 import com.podbattery.service.CallGestures
 import com.podbattery.ble.NoiseControl
+import com.podbattery.ble.PressAction
+import com.podbattery.ble.PressControl
+import com.podbattery.ble.PressPrefs
+import com.podbattery.ble.PressType
 import com.podbattery.ui.CaseBar
 import com.podbattery.ui.PacketInspector
 import com.podbattery.ui.Panel
@@ -95,6 +102,7 @@ import com.podbattery.ui.theme.AppStyle
 import com.podbattery.ui.theme.AppTheme
 import com.podbattery.ui.theme.LocalSkin
 import com.podbattery.ui.theme.StylePrefs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -232,7 +240,7 @@ private fun App(vm: BatteryViewModel = viewModel()) {
 
         if (state.status?.hasAnc == true) NoiseControlPanel()
 
-        GesturesPanel()
+        GesturesPanel(hasAnc = state.status?.hasAnc == true)
 
         if (hasPermission && !notificationsReady) {
             Notice(
@@ -406,7 +414,7 @@ private fun NoiseControlPanel() {
 }
 
 @Composable
-private fun GesturesPanel() {
+private fun GesturesPanel(hasAnc: Boolean) {
     val skin = LocalSkin.current
     val t = LocalStrings.current
     val context = LocalContext.current
@@ -424,6 +432,8 @@ private fun GesturesPanel() {
         BodyText(t.earDetectionInfo, color = skin.dim, size = 12)
         Spacer(Modifier.height(8.dp))
         HeadGestureSetting()
+        Spacer(Modifier.height(8.dp))
+        PressSettings(hasAnc)
     }
 }
 
@@ -457,6 +467,76 @@ private fun HeadGestureSetting() {
         },
     )
     BodyText(t.headGesturesInfo, color = skin.dim, size = 12)
+}
+
+/** Sends the saved press settings to the AirPods (no-op while they aren't connected). */
+private fun CoroutineScope.applyPressSetup(context: android.content.Context) = launch(Dispatchers.IO) {
+    PressControl.setup(context).forEach(NoiseControl::send)
+}
+
+@Composable
+private fun PressSettings(hasAnc: Boolean) {
+    val skin = LocalSkin.current
+    val t = LocalStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val actions by PressPrefs.actionsFlow(context).collectAsState()
+    val savedModes by PressPrefs.modesFlow(context).collectAsState()
+    val choices = PressAction.entries.filter { hasAnc || it != PressAction.NOISE_CONTROL }
+    PressType.entries.forEach { type ->
+        val current = actions?.get(type) ?: type.default
+        ChoiceRow(
+            label = t.pressType(type),
+            value = t.pressAction(current),
+            options = choices.map { it to (if (it == type.default) t.withDefault(t.pressAction(it)) else t.pressAction(it)) },
+            onSelect = {
+                PressPrefs.setAction(context, type, it)
+                scope.applyPressSetup(context)
+            },
+        )
+    }
+    val holdCycles = actions?.get(PressType.LONG) == PressAction.NOISE_CONTROL
+    if (hasAnc && holdCycles) {
+        val modes = savedModes ?: PressPrefs.DEFAULT_MODES
+        Spacer(Modifier.height(12.dp))
+        BodyText(t.holdCyclesThrough, color = skin.dim, size = 12)
+        ListeningMode.entries.forEach { mode ->
+            val on = mode in modes
+            SettingsRow(
+                t.mode(mode),
+                checked = on,
+                divider = mode != ListeningMode.entries.first(),
+                onClick = {
+                    val next = if (on) modes - mode else modes + mode
+                    // Like an iPhone: at least two modes, or the press does nothing.
+                    if (next.size >= 2) {
+                        PressPrefs.setModes(context, next)
+                        scope.applyPressSetup(context)
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> ChoiceRow(label: String, value: String, options: List<Pair<T, String>>, onSelect: (T) -> Unit) {
+    val skin = LocalSkin.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SettingsRow(label, value = "$value \u203A", valueColor = skin.accent, onClick = { open = true })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (option, text) ->
+                DropdownMenuItem(
+                    text = { Text(text, fontFamily = skin.font) },
+                    onClick = {
+                        open = false
+                        onSelect(option)
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable

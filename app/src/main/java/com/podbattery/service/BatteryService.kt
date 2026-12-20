@@ -24,6 +24,11 @@ import com.podbattery.ble.AirPodsScanner
 import com.podbattery.ble.AutoPause
 import com.podbattery.ble.BudPlace
 import com.podbattery.ble.EarDetectionPrefs
+import com.podbattery.ble.NoiseControl
+import com.podbattery.ble.PressAction
+import com.podbattery.ble.PressControl
+import com.podbattery.ble.PressPrefs
+import com.podbattery.ble.PressType
 import com.podbattery.ble.ExactBattery
 import com.podbattery.ble.AirPodsTracker
 import com.podbattery.ble.ProximityParser
@@ -147,7 +152,8 @@ class BatteryService : Service() {
                 try {
                     AapStatus.set("Connecting…")
                     AapClient(
-                        device, onEar = ::onEar, onHead = callGestures::onSample,
+                        device, onEar = ::onEar, onPress = ::onPress, onReady = ::applyPressSetup,
+                        onHead = callGestures::onSample,
                     ).battery().collect {
                         attempt = 0
                         ExactBattery.update(it)
@@ -175,6 +181,38 @@ class BatteryService : Service() {
         Log.d(TAG, "Ear detection: $places -> ${KeyEvent.keyCodeToString(key)}")
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+    }
+
+    private fun applyPressSetup() {
+        PressControl.setup(this).forEach(NoiseControl::send)
+    }
+
+    private fun onPress(press: PressType) {
+        val action = PressPrefs.actions(this)[press] ?: return
+        Log.d(TAG, "Press $press -> $action")
+        val audio = getSystemService(AudioManager::class.java)
+        fun key(code: Int) {
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        }
+        when (action) {
+            PressAction.PLAY_PAUSE -> key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            PressAction.NEXT -> key(KeyEvent.KEYCODE_MEDIA_NEXT)
+            PressAction.PREVIOUS -> key(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            PressAction.VOLUME_UP ->
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            PressAction.VOLUME_DOWN ->
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            PressAction.NOISE_CONTROL -> {
+                val modes = PressPrefs.modesIfSet(this) ?: PressPrefs.DEFAULT_MODES
+                PressControl.nextMode(NoiseControl.reportedMode(), modes)?.let(NoiseControl::request)
+            }
+            // Allowed from the background because the app holds the overlay permission.
+            PressAction.ASSISTANT -> runCatching {
+                startActivity(Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { Log.w(TAG, "Could not open the assistant", it) }
+            PressAction.NONE -> Unit
+        }
     }
 
     private suspend fun onStatusChanged() {

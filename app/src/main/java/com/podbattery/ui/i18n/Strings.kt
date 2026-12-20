@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.res.Resources
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.podbattery.ble.ListeningMode
+import com.podbattery.ble.PressAction
+import com.podbattery.ble.PressType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,6 +69,19 @@ data class Strings(
     val earDetectionInfo: String,
     val headGestures: String,
     val headGesturesInfo: String,
+    val pressOnce: String,
+    val pressTwice: String,
+    val pressThreeTimes: String,
+    val pressAndHold: String,
+    val playPause: String,
+    val nextTrack: String,
+    val previousTrack: String,
+    val volumeUp: String,
+    val volumeDown: String,
+    val voiceAssistant: String,
+    val doNothing: String,
+    val withDefault: (action: String) -> String,
+    val holdCyclesThrough: String,
     // Appearance
     val appearance: String,
     val language: String,
@@ -93,6 +108,24 @@ data class Strings(
         ListeningMode.ANC -> modeAnc
         ListeningMode.TRANSPARENCY -> modeTransparency
         ListeningMode.ADAPTIVE -> modeAdaptive
+    }
+
+    fun pressType(type: PressType) = when (type) {
+        PressType.SINGLE -> pressOnce
+        PressType.DOUBLE -> pressTwice
+        PressType.TRIPLE -> pressThreeTimes
+        PressType.LONG -> pressAndHold
+    }
+
+    fun pressAction(action: PressAction) = when (action) {
+        PressAction.PLAY_PAUSE -> playPause
+        PressAction.NEXT -> nextTrack
+        PressAction.PREVIOUS -> previousTrack
+        PressAction.VOLUME_UP -> volumeUp
+        PressAction.VOLUME_DOWN -> volumeDown
+        PressAction.NOISE_CONTROL -> noiseControl
+        PressAction.ASSISTANT -> voiceAssistant
+        PressAction.NONE -> doNothing
     }
 
     companion object {
@@ -148,6 +181,19 @@ val English = Strings(
     earDetectionInfo = "Pauses when you take an AirPod out, resumes when you put it back.",
     headGestures = "Answer calls with head gestures",
     headGesturesInfo = "Nod to answer, shake your head to decline.",
+    pressOnce = "Press once",
+    pressTwice = "Press twice",
+    pressThreeTimes = "Press three times",
+    pressAndHold = "Press and hold",
+    playPause = "Play / Pause",
+    nextTrack = "Next track",
+    previousTrack = "Previous track",
+    volumeUp = "Volume up",
+    volumeDown = "Volume down",
+    voiceAssistant = "Voice assistant",
+    doNothing = "Do nothing",
+    withDefault = { "$it (default)" },
+    holdCyclesThrough = "Press and hold cycles through",
     appearance = "Appearance",
     language = "Language",
     casePopup = "Case-open popup",
@@ -210,6 +256,19 @@ val Hebrew = Strings(
     earDetectionInfo = "עוצר כשמוציאים AirPod מהאוזן, וממשיך כשמחזירים.",
     headGestures = "מענה לשיחות בתנועות ראש",
     headGesturesInfo = "הנהון כדי לענות, נענוע ראש כדי לדחות.",
+    pressOnce = "לחיצה אחת",
+    pressTwice = "לחיצה כפולה",
+    pressThreeTimes = "לחיצה משולשת",
+    pressAndHold = "לחיצה ארוכה",
+    playPause = "הפעלה / השהיה",
+    nextTrack = "השיר הבא",
+    previousTrack = "השיר הקודם",
+    volumeUp = "הגברת עוצמה",
+    volumeDown = "הנמכת עוצמה",
+    voiceAssistant = "עוזר קולי",
+    doNothing = "ללא פעולה",
+    withDefault = { "$it (ברירת מחדל)" },
+    holdCyclesThrough = "לחיצה ארוכה עוברת בין",
     appearance = "מראה",
     language = "שפה",
     casePopup = "חלון בפתיחת הנרתיק",
