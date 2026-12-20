@@ -52,6 +52,7 @@ class BatteryService : Service() {
     private var scanJob: Job? = null
     private var shownText: String? = null
     private var startedAt = 0L
+    private var heardAap = false
     private var bluetoothWatcherRegistered = false
 
     // Bluetooth off doesn't always produce an "AirPods disconnected" event, so watch it directly.
@@ -107,7 +108,9 @@ class BatteryService : Service() {
                         delay(10_000)
                         val now = System.currentTimeMillis()
                         // Give up if the AirPods never show up (e.g. too far from the phone).
-                        if (tracker.latest == null && now - startedAt > GIVE_UP_MS) stopSelf()
+                        // The AAP channel counts too: some phones never deliver the broadcast
+                        // (e.g. Samsung with the screen off), and ear detection runs over AAP.
+                        if (tracker.latest == null && !heardAap && now - startedAt > GIVE_UP_MS) stopSelf()
                         // Not "live" if we haven't heard them for a while.
                         if (tracker.latest != null && now - tracker.latestAt > SILENT_MS) {
                             StatusStore.setLive(this@BatteryService, false)
@@ -150,6 +153,7 @@ class BatteryService : Service() {
                         device, onEar = ::onEar, onHead = callGestures::onSample,
                     ).battery().collect {
                         attempt = 0
+                        heardAap = true
                         ExactBattery.update(it)
                         onStatusChanged()
                     }
