@@ -52,11 +52,19 @@ class AutoPauseTest {
         assertNull(a.onPlaces(both, false))
     }
 
-    @Test fun noPlayIfUserAlreadyResumed() {
+    @Test fun resumesEvenIfMusicStillReportedActive() {
         val a = AutoPause()
         a.onPlaces(both, true)
         a.onPlaces(one, true)
-        assertNull(a.onPlaces(both, musicActive = true))
+        assertEquals(Action.PLAY, a.onPlaces(both, musicActive = true))
+    }
+
+    @Test fun singleBudWithOtherInClosedCase() {
+        fun packet(a: Int, b: Int) = byteArrayOf(0x04, 0x00, 0x04, 0x00, 0x06, 0x00, a.toByte(), b.toByte())
+        val a = AutoPause()
+        a.onPlaces(AutoPause.parse(packet(0, 3))!!, true)
+        assertEquals(Action.PAUSE, a.onPlaces(AutoPause.parse(packet(1, 3))!!, true))
+        assertEquals(Action.PLAY, a.onPlaces(AutoPause.parse(packet(0, 3))!!, false))
     }
 
     @Test fun repeatedPacketsAreIgnored() {
